@@ -17,10 +17,8 @@ def config_dir(path):
 
 
 def daemon_command(socket):
-    """The command starting a session daemon on `socket` as a window starts one: from the Tern Daemon
-    helper app beside the executable where there is one. A window whose daemon runs another copy of
-    Tern (the bare CLI) shows a "Restart the session daemon" banner over its top right corner, and the
-    banner takes the clicks meant for the controls under it."""
-    tern = Path(shutil.which('tern')).resolve()
-    helper = tern.parent.parent / 'Helpers/Tern Daemon.app/Contents/MacOS/tern'
-    return [str(helper if helper.exists() else tern), 'daemon', '--socket', str(socket)]
+    """The command starting a session daemon on `socket` as a window starts one: from Tern's own
+    executable (the Tern Daemon helper app is gone since Tern 0.9.23). A window whose daemon runs
+    another copy of Tern shows a "Restart the session daemon" banner over its top right corner, and
+    the banner takes the clicks meant for the controls under it."""
+    return [str(Path(shutil.which('tern')).resolve()), 'daemon', '--socket', str(socket)]

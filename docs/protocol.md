@@ -32,9 +32,16 @@ Do not poll in an unbounded tight loop. Each session permits one request at a ti
 printf '%s' '{"op":"ping"}' | dist/elide-tern-broker request /private/state/directory
 ```
 
-`dist/elide-tern-broker protocol` prints the version of this request schema (1). The plugin
+`dist/elide-tern-broker protocol` prints the version of this request schema (2). The plugin
 runs it once per window before its first request and refuses a broker that answers another
 version, or none (a binary from before the check), naming `make broker` as the fix.
+
+`dist/elide-tern-broker watch <state-directory> <interval-ms>` follows one request for a client
+that wants its answer whenever it changes (the plugin runs it with `tern.process.spawn`): it
+reads the request as one line on stdin, sends it to the broker every interval (50 ms at least)
+and prints the response envelope, one line each, only when it differs from the last one
+printed. A request that got no response prints `{"ok":false,"error":…,"transport":true}`. It
+ends when its stdin closes, so a client that goes away leaves no watch behind.
 
 The request helper bounds stdin and checks its shape before starting the broker.
 The broker revalidates all socket input. Local state directories must have mode 0700;

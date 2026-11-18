@@ -110,6 +110,10 @@ testing:
 test-testing: testing
 	python3 tests/testing.py --runtime "$(RUNTIME)"
 
+.PHONY: test-status
+test-status: broker
+	python3 -u tests/status.py --runtime "$(RUNTIME)"
+
 .PHONY: test-project
 test-project: build
 	python3 -u tests/project.py $(if $(SDK),--sdk "$(SDK)") $(if $(RUNTIME),--runtime "$(RUNTIME)") $(if $(PROJECT),--project "$(PROJECT)")

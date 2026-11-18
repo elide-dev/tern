@@ -2,7 +2,7 @@
 
 This preview includes the plugin, broker and worker, runtime and embedded SDK.
 Native surfaces are hosted by the bundled runtime through `elide tern`. It requires
-Tern with its `tern` command available, and macOS on Apple Silicon. No source checkout,
+Tern 0.9.27 or newer with its `tern` command available, and macOS on Apple Silicon. No source checkout,
 Rust compiler or separate Elide installation is needed.
 
 Download the macOS archive and `SHA256SUMS` from the GitHub release, then verify and unpack:
