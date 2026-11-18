@@ -4,6 +4,7 @@ local project = require("./lib/project")
 local source = require("./lib/source")
 local workspace = require("./lib/workspace")
 local android = require("./lib/android")
+local ios = require("./lib/ios")
 local loopback = require("./lib/loopback")
 local shell = require("./lib/shell")
 
@@ -1599,6 +1600,7 @@ tern.timer(0, function(cx)
   end
   this_window = cx:window_key()
   android.watch_started(cx)
+  ios.watch_started(cx)
   publish_sessions()
   cx.browser:call({ op = "blocks" }):next(function(result, err, current)
     if not current or err or not (result and result.ok and type(result.ok.blocks) == "table") then

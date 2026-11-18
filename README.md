@@ -250,6 +250,27 @@ Power and the volume keys to their left, the rotation buttons and Close to their
 group set off by a separator. Notices show left of the bar. Narrow panes drop the rotation
 buttons first, then Power and the volume keys.
 
+The screen sits in its device's frame. Emulators use the art in the SDK's `skins/`
+directory for their hardware profile; otherwise the pane looks the profile id, or a phone's
+codename or model, up in an index of AOSP's Pixel and Nexus art bundled with the plugin, picks
+the posture of the display's shape, downloads its files from `android.googlesource.com` and
+caches them. Devices without art get a generic
+dark frame of the screen's shape, with the corners the device reports (square when it
+reports none) and its camera cutout drawn where the device says it is, so the frame never
+hides status bar items. For an emulator, Device frame and
+Rounded corners turn on the system image's emulation overlay for its hardware profile (as
+the emulator does when it shows that skin in its own window), so the device lays out around
+the frame's rounded corners and camera cutout. When the image has no overlay for the
+profile, Device frame measures the camera in the skin's display mask and, where the device
+reports no cutout there, adds one with a fabricated overlay (`tern_<profile>_cutout…`, kept
+on the device; rooted images only), which moves the status bar clear of the camera and the
+frame's top corners. A corner radius cannot be added that way; the pane says so when the
+device does not report its frame's shape. The frame turns with the screen. **Set device
+frame style** in the palette, or the phone button in the manager's header, picks **Device
+frame**, **Rounded corners** (no frame, the screen inset with rounded corners; nothing is
+sent over the network) or **Screen only** (the bare rectangle). The choice is shared by
+every window and applies to device panes opened afterwards.
+
 Typing and the hardware buttons need the AVD's keyboard input (`hw.keyboard = yes` in its
 `config.ini`). **Create** enables it, as Android Studio does; for other AVDs the pane names
 the setting when it drops a key. Touches land on the center of the terminal cell under the
@@ -313,6 +334,57 @@ Android leaves behind after a clean emulator exit.
 `make test-android-pair` checks Wi-Fi pairing with a fake adb in a real Tern window: the
 drawn QR code is decoded from the window's screenshot (macOS CoreImage, through `swift`),
 then both pairing modes run end to end.
+
+### iOS simulators
+
+On macOS with Xcode, the device manager lists iOS simulators in its own **iOS devices** section
+below the Android devices, also when no Android SDK is configured. Rows show each simulator's state,
+runtime and device type; **Start** and **Delete…** apply to stopped simulators, **Show** and
+**Stop** to running ones, and the header's plus button creates one from an installed runtime and
+device type. Palette commands **Create**, **Start**, **Show**, **Stop** and **Delete iOS
+simulator** do the same without the manager. Simulators boot headless: Simulator.app and
+Xcode's Device Hub are never opened. An Apple mark tells simulators from physical devices.
+
+iPhones and iPads paired with this Mac (Xcode 15 or later, `xcrun devicectl`) follow the
+simulators with their connection state, iOS version and model. They are listed only: Elide runs
+iOS apps on simulators, and no public interface streams or drives a device's screen.
+
+**Start** opens the simulator's pane titled `NAME · <first 8 UDID digits>` with progress, then
+its screen in the device type's own frame, drawn from the DeviceKit chrome of your Xcode
+(bezel and, on older phones, the Home button; rendered once per device type and cached), or the
+generic frame with the device's real corner radius when Xcode has none; the sensor housing
+(Dynamic Island or notch) is painted black when Xcode's mask for the device type is usable.
+Clicks and drags are touches, Alt+drag is a two-finger pinch, and the wheel becomes a paced drag
+(iOS has no wheel input). Keys go to the simulator's hardware keyboard; Ctrl stands in for
+Command, since a Mac's Cmd shortcuts never reach a terminal pane (Ctrl+A selects all, Ctrl+V
+pastes). Characters the keyboard has no key for and pasted text go through the simulator's
+pasteboard. The bar holds Home, App Switcher, Lock, the volume keys and both rotations. Closing
+the pane asks whether to stop the simulator.
+
+The screen and input come from `dist/elide-tern-ios-screen`, a Swift helper over Xcode's
+private CoreSimulator and SimulatorKit frameworks (adapted from
+[baguette](https://github.com/tddworks/baguette), Apache-2.0). Xcode 27's Device Hub can hold a
+simulator's input; **Start** takes it back (SpringBoard restarts), and **Show** on such a
+simulator says so. Optional `plugin/config.json` setting `ios`: helper executable; defaults to
+`../dist/elide-tern-ios`. Requires Xcode with its first launch complete (`sudo xcodebuild
+-runFirstLaunch`) and an iOS runtime (`xcodebuild -downloadPlatform iOS`). watchOS, tvOS and
+visionOS simulators and devices are not listed.
+
+```sh
+make ios
+dist/elide-tern-ios list
+dist/elide-tern-ios runtimes
+dist/elide-tern-ios create --name demo --type com.apple.CoreSimulator.SimDeviceType.iPhone-17 \
+  --runtime com.apple.CoreSimulator.SimRuntime.iOS-26-5
+dist/elide-tern-ios start --udid UDID                   # headless
+dist/elide-tern-ios display --udid UDID --start         # in a kitty-graphics terminal
+dist/elide-tern-ios stop --udid UDID
+dist/elide-tern-ios delete --udid UDID --yes
+```
+
+`make test-ios` creates a temporary simulator on the newest runtime, starts it, draws one
+display frame over a pseudo-terminal, checks that Home and a swipe change the screen, then
+stops and deletes it.
 
 ### Debugging
 
