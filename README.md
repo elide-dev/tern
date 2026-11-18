@@ -22,7 +22,7 @@ SDK> --out <dir> --runtime-revision <elide commit>` writes the archive and its `
 ## Development
 
 Requires Rust via rustup (this checkout pins the nightly required by `../elide`), Cap'n Proto
-(capnp compiler), Python 3, Tern, Bun, StyLua 2.5.2 and Lua 5.4 (`mise install` provides both).
+(capnp compiler), Python 3, Tern 0.9.27 or newer, Bun, StyLua 2.5.2 and Lua 5.4 (`mise install` provides both).
 Native SDK execution
 supports macOS arm64 and Linux amd64, subject to the selected SDK's deployment requirements.
 The configured runtime must support `elide tern`; `make link` builds the helpers and links the plugin. The broker links
@@ -490,6 +490,9 @@ navigation, editing, reruns and paged agent reads in an isolated desktop window.
 Inside a detected project, tabs take the project's name (names you give a tab win)
 and the status bar shows the project, **Workspace**, and how the pane's last
 `elide test`, `build`, `run` or `install` ended. Click the project segment for the project menu.
+The **Elide project** widget (palette › Edit widgets…) shows the same in one chip: the project's
+name, marked with how that command ended, and on hover a card with the outcome, a button that
+runs it again, **Build**, **Test** and **Run**, the workspace and the project menu.
 A failing `elide test` typed in a terminal toasts "Tests failed". Choosing `elide.pkl`
 from the palette opens that project's workspace.
 
@@ -572,9 +575,12 @@ the project session records source-located profile samples. Files over 600 lines
 to keep typing fast. `elide://source` links open this editor for sources inside a project.
 Once a build has left a report, **Diagnostics** marks its errors and warnings: a gutter sign,
 a tinted row, a dotted underline on the token and the message beside the line; F8 and ⇧F8
-step through them. Java files open here too.
+step through them. Java files open here too. The editor's tab shows when it has unsaved changes,
+runs something it started or is paused at a breakpoint, Tern's inbox says so for an editor out of
+view, and Tern asks before closing an editor with unsaved changes.
 Run `lua tests/source.lua` for its text model and `python3 tests/source.py --runtime
-/path/to/elide` for the editor itself.
+/path/to/elide` for the editor itself. `make test-status RUNTIME=/path/to/elide` checks the editor's
+status, the guard on closing unsaved text and the project widget in a headless Tern (no window opens).
 `lua tests/diagnostics.lua` checks the shared compiler-output parser, and
 `python3 tests/diagnostics_overlay.py --runtime /path/to/elide` checks the overlay, the
 build lens, the status segment and the Build button.

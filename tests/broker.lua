@@ -9,9 +9,11 @@ local function check(name, ok, detail)
   end
 end
 
--- A fake `tern`: each process run answers from `answers` by its command word and is recorded.
+-- A fake `tern`: each process run answers from `answers` by its command word and is recorded;
+-- a spawned child is kept in `spawned` with what was written to it, and timers run at once.
 local ran
 local answers
+local spawned
 _G.tern = {
   plugin = { dir = "/plugin", data = "/data" },
   fs = {
@@ -35,17 +37,31 @@ _G.tern = {
       table.insert(ran, argv[2])
       callback(answers[argv[2]])
     end,
+    spawn = function(argv, options)
+      table.insert(ran, table.concat(argv, " ", 2))
+      spawned = { options = options, written = {}, killed = false }
+      function spawned:write(data)
+        table.insert(self.written, data)
+      end
+      function spawned:kill()
+        self.killed = true
+      end
+      return spawned
+    end,
   },
+  timer = function(_, callback)
+    callback()
+  end,
 }
 
 local function load()
-  ran, answers = {}, {}
+  ran, answers, spawned = {}, {}, nil
   return dofile(here .. "/../plugin/lib/broker.luau")
 end
 
 -- A broker that speaks the plugin's protocol is asked once, then only requests run.
 local broker = load()
-answers.protocol = { status = 0, stdout = "1\n" }
+answers.protocol = { status = 0, stdout = "2\n" }
 answers.request = { status = 0, stdout = "pong" }
 local results = {}
 broker.request({ op = "ping" }, function(result, err)
@@ -69,11 +85,42 @@ check("no request to an old broker", table.concat(ran, ",") == "protocol", table
 
 -- Another protocol is named in the refusal.
 broker = load()
-answers.protocol = { status = 0, stdout = "2" }
+answers.protocol = { status = 0, stdout = "3" }
 broker.request({ op = "ping" }, function(_, err)
   refused = err
 end)
-check("other protocol named", refused and string.find(refused, "speaks protocol 2", 1, true), refused)
+check("other protocol named", refused and string.find(refused, "speaks protocol 3", 1, true), refused)
+
+-- A watch is one child: it is sent the request, each line it prints is an answer, and a
+-- cancelled watch kills it and says nothing more.
+broker = load()
+answers.protocol = { status = 0, stdout = "2" }
+local heard = {}
+local watch = broker.watch({ op = "project_snapshot" }, 100, function(result, err, transport, ended)
+  table.insert(heard, { result = result, err = err, transport = transport, ended = ended })
+end)
+check("watch spawned", table.concat(ran, ",") == "protocol,watch /data/projects 100", table.concat(ran, ","))
+check("watch sent its request", spawned.written[1] == "{}\n", spawned.written[1])
+spawned.options.stdout("first")
+spawned.options.stdout("second")
+check("watch answers", #heard == 2 and heard[2].result.answer == "second" and not heard[2].ended, #heard)
+watch:cancel()
+spawned.options.stdout("late")
+spawned.options.exit({ status = -1, stderr = "" })
+check("cancelled watch is silent", #heard == 2 and spawned.killed and watch.cancelled, #heard)
+
+-- A watch whose child ends on its own says so once.
+heard = {}
+watch = broker.watch({ op = "project_snapshot" }, 100, function(result, err, transport, ended)
+  table.insert(heard, { result = result, err = err, transport = transport, ended = ended })
+end)
+spawned.options.exit({ status = 1, stderr = "boom" })
+spawned.options.stdout("late")
+check(
+  "ended watch reported once",
+  #heard == 1 and heard[1].err == "boom" and heard[1].transport and heard[1].ended and watch.cancelled,
+  #heard
+)
 
 if failures > 0 then
   os.exit(1)

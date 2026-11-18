@@ -47,6 +47,20 @@ def main():
       invalid = subprocess.run([str(BINARY), 'request', str(state)], input='{"op":"ping","unknown":1}',
                                text=True, capture_output=True)
       assert invalid.returncode != 0
+      # A watch prints an answer once for as long as it stays the same, and ends when its stdin closes.
+      watching = subprocess.Popen([str(BINARY), 'watch', str(state), '50'], stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, text=True)
+      watching.stdin.write('{"op":"ping"}\n')
+      watching.stdin.flush()
+      first = json.loads(watching.stdout.readline())
+      assert first['ok'] and first['result']['pid'] == daemon, first
+      time.sleep(.4)
+      watching.stdin.close()
+      assert watching.stdout.read() == ''
+      assert watching.wait(timeout=5) == 0
+      refused = subprocess.run([str(BINARY), 'watch', str(state), '50'], input='{"op":"ping","unknown":1}\n',
+                               text=True, capture_output=True)
+      assert refused.returncode != 0 and refused.stdout == '', refused
       broker_socket = subprocess.run([str(BINARY), 'socket', str(state)], text=True, capture_output=True,
                                      check=True).stdout.strip()
       with socket.socket(socket.AF_UNIX) as connection:
