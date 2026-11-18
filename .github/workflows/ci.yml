@@ -28,6 +28,7 @@ jobs:
       - name: Plugin checks
         working-directory: tern
         run: |
+          make ios
           make test-plain
           stylua --check plugin/host.luau plugin/window.luau plugin/lib
       - name: Read the runtime pin

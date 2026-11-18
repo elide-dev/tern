@@ -41,6 +41,10 @@ project; the project menu and workspace toolbar resolve Android project configur
 **Start** shows the emulator in a Tern pane, with no separate emulator window. See
 [Android devices](../README.md#android-devices) for CLI commands and limits.
 
+iOS simulators need Xcode with its first launch complete and an iOS runtime
+(`xcodebuild -downloadPlatform iOS`); they appear in the same device manager. See
+[iOS simulators](../README.md#ios-simulators).
+
 To remove the integration, run `tern plugin unlink elide`. Install a later preview into
 a separate directory and run its installer to switch versions; keep the old directory
 until its running sessions have closed.

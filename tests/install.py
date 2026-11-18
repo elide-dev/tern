@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory(prefix='tern-install-') as temporary:
     # A runtime, an SDK and helpers small enough to pack here.
     inputs = root / 'inputs'
     for relative in ['runtime/bin/elide', *(f'dist/elide-tern-{name}' for name in
-                     ['broker', 'worker', 'android'])]:
+                     ['broker', 'worker', 'android', 'ios', 'ios-screen'])]:
         path = inputs / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('#!/bin/sh\nexit 0\n')

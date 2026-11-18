@@ -19,3 +19,18 @@ and `adb` helpers, and a reduced project-manifest decoder.
 the `elide-dev/vscode` repository (MIT, Elide Technologies, Inc.), with its comment dropped and `currentColor`
 replaced by a fixed ink per theme kind. `plugin/styles/icons.css` draws them in place of Tern
 icons on Elide-owned elements.
+
+## iOS screen helper
+
+`ios/screen/*.swift` (built as `elide-tern-ios-screen`) is adapted from
+[`tddworks/baguette`](https://github.com/tddworks/baguette) at commit
+`3340ee2ac7c77cca4423989d17668d22c5447a07` (Apache-2.0): CoreSimulator device lookup,
+SimulatorKit framebuffer capture, the Indigo HID touch, button and key recipe, and the
+`PurpleWorkspacePort` orientation message. `ios/screen/LICENSE` carries the licence and
+ships beside the binary as `elide-tern-ios-screen.LICENSE`.
+
+## iOS simulator frames
+
+Simulator device frames are rendered at run time (`ios/screen/Chrome.swift`, `ios/chrome.ts`) from the
+DeviceKit chrome of the user's own Xcode installation (`/Library/Developer/DeviceKit/Chrome`) and cached
+per user. Nothing of Apple's artwork is shipped with Tern or stored in this repository.

@@ -1,7 +1,10 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Device, DeviceEvents, Frame, Modifiers, Wheel, ToolbarButton } from "./display";
-import { EmulatorClient, Proto, bytes, decode, nested, number, type Endpoint, type Fields } from "./grpc";
+import { EmulatorClient, Proto, bytes, decode, iniValues, nested, number, type Endpoint, type Fields } from "./grpc";
+import { readShape } from "./mirror";
+import { run } from "./process";
+import { cutoutSpec, shapeMismatch, type Model, type Rotation, type Shape } from "./skin";
 
 /**
  * An emulator started by this helper, over its token-authenticated gRPC endpoint: frames come from
@@ -32,15 +35,31 @@ export class EmulatorDevice implements Device {
   private touching?: { x: number; y: number; pinch: boolean };
   private cancelStream?: () => void;
   private readonly keyboard: boolean;
+  /** Aborted by `close`: the adb commands in flight end with it. */
+  private readonly closing = new AbortController();
+  /** The running device's hardware-qemu.ini and its AVD's config.ini; empty when unreadable. */
+  private readonly hardware: Map<string, string>;
+  private readonly config: Map<string, string>;
 
   constructor(private readonly endpoint: Endpoint) {
     this.title = endpoint.name ?? endpoint.serial;
     this.label = endpoint.name ? `${endpoint.name} · ${endpoint.serial}` : endpoint.serial;
+    const ini = (name: string) => {
+      try { return endpoint.directory ? iniValues(readFileSync(path.join(endpoint.directory, name), "utf8")) : new Map<string, string>(); } catch { return new Map<string, string>(); }
+    };
+    this.hardware = ini("hardware-qemu.ini");
+    this.config = ini("config.ini");
     // The emulator writes the running device's hardware here; without hw.keyboard the guest has no
     // keyboard device and silently drops every key event, Back, Home and Power included.
-    let hardware = "";
-    try { if (endpoint.directory) hardware = readFileSync(path.join(endpoint.directory, "hardware-qemu.ini"), "utf8"); } catch {}
-    this.keyboard = !/^hw\.keyboard\s*=\s*(false|no)\s*$/m.test(hardware);
+    this.keyboard = !/^(false|no)$/.test(this.hardware.get("hw.keyboard") ?? "");
+  }
+
+  /** The hardware profile, and the skin directories that may hold its frame art. */
+  model(): Model {
+    const avd = this.hardware.get("hw.device.name") || undefined, sdk = this.hardware.get("android.sdk.root");
+    const skin = this.config.get("skin.path");
+    const skins = [...skin && path.isAbsolute(skin) ? [skin] : [], ...sdk && avd ? [path.join(sdk, "skins", avd)] : []];
+    return { ...this.native, avd, skins };
   }
 
   async open(events: DeviceEvents): Promise<void> {
@@ -68,7 +87,7 @@ export class EmulatorDevice implements Device {
       if (!frameWidth || !frameHeight) { onFrame(undefined); return; }
       if (data.length !== frameWidth * frameHeight * 3) return;
       this.rotation = number(nested(format, 2), 1);
-      onFrame({ data, width: frameWidth, height: frameHeight });
+      onFrame({ data, width: frameWidth, height: frameHeight, rotation: this.rotation as Rotation });
     }, error => this.events!.stop(error ? `Screen stream ended: ${error.message}` : undefined));
   }
 
@@ -159,7 +178,84 @@ export class EmulatorDevice implements Device {
     return this.alive() ? undefined : `${this.title} stopped.`;
   }
 
+  /**
+   * Turns on the system image's emulation overlays for this hardware profile, as the emulator
+   * does when it shows the profile's skin in its own window: the device then lays out around
+   * the frame's rounded corners and camera cutout. Returns the shape it then reports.
+   * Where that still disagrees with `frame` (the image has no overlay for the profile), an
+   * overlay with the frame's own cutout is fabricated, which takes a rooted image. A corner
+   * radius cannot be added: `cmd overlay fabricate` takes strings and integers, no dimensions.
+   */
+  async shape(frame?: Shape): Promise<Shape> {
+    const sdk = this.hardware.get("android.sdk.root");
+    const adb = sdk ? path.join(sdk, "platform-tools", "adb") : Bun.which("adb");
+    if (!adb || !existsSync(adb)) return undefined;
+    const serial = this.endpoint.serial, signal = this.closing.signal;
+    const shell = (command: string, timeout: number) => run(adb, ["-s", serial, "shell", command], { timeout, signal });
+    // A starting emulator takes overlay commands once it has booted.
+    await shell('while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done', 180_000);
+    const profile = this.hardware.get("hw.device.name");
+    let changed = false;
+    if (profile) {
+      const own = [`com.android.internal.emulation.${profile}`, `com.android.systemui.emulation.${profile}`];
+      const listed = [...(await shell("cmd overlay list", 10_000)).matchAll(/^\s*\[([ x])\]\s+(com\.android\.(?:internal|systemui)\.emulation\.\S+)/gm)]
+        .map(([, state, name]) => ({ on: state === "x", name: name!, wanted: own.includes(name!) }));
+      // One profile's overlays at a time; images without this profile's are left as they are.
+      const commands = listed.some(item => item.name === own[0])
+        ? listed.filter(item => item.on !== item.wanted).map(item => `cmd overlay ${item.wanted ? "enable" : "disable"} --user current ${item.name}`)
+        : [];
+      if (commands.length) {
+        await shell(commands.join("; "), 30_000);
+        changed = true;
+      }
+    }
+    // The display reports the new shape once the overlay applies.
+    let shape = await readShape(adb, serial, {}, signal);
+    for (let attempt = 0; changed && !shape.cornerRadius && !shape.cutout && attempt < 10; attempt++) {
+      await Bun.sleep(300);
+      shape = await readShape(adb, serial, {}, signal);
+    }
+    if (!frame) return shape;
+    let wrong = shapeMismatch(frame, shape);
+    if (wrong.cutout) {
+      // Overlay name to `cmd overlay fabricate` arguments; a typed value is its numeric type and data.
+      const tag = (profile ?? "device").replaceAll(/\W/g, "_"), spec = cutoutSpec(frame.cutout!);
+      const wanted = new Map([
+        [`tern_${tag}_cutout`, `android:string/config_mainBuiltInDisplayCutout string '${spec.path}'`],
+        [`tern_${tag}_cutout_rect`, `android:string/config_mainBuiltInDisplayCutoutRectApproximation string '${spec.rect}'`],
+        // TYPE_INT_BOOLEAN (0x12), true.
+        [`tern_${tag}_cutout_fill`, "android:bool/config_fillMainBuiltInDisplayCutout 0x12 0xffffffff"],
+      ]);
+      const enabled = new Map([...(await shell("cmd overlay list", 10_000)).matchAll(/^\s*\[([ x])\]\s+(\S+)/gm)].map(([, state, name]) => [name!, state === "x"]));
+      const commands = [
+        // Names are per profile and their values follow from its skin: an overlay that exists is reused.
+        ...[...wanted].filter(([name]) => !enabled.has(`com.android.shell:${name}`)).map(([name, value]) => `su 0 cmd overlay fabricate --target android --name ${name} ${value}`),
+        // A generic cutout would fight the frame's.
+        ...[...enabled].filter(([name, on]) => on && name.startsWith("com.android.internal.display.cutout.emulation.")).map(([name]) => `cmd overlay disable --user current ${name}`),
+        ...[...wanted.keys()].filter(name => !enabled.get(`com.android.shell:${name}`)).map(name => `cmd overlay enable --user current com.android.shell:${name}`),
+      ];
+      try {
+        await shell(commands.join(" && "), 30_000);
+      } catch {
+        // A closing view cancels the command; that says nothing about the image.
+        if (!signal.aborted) this.events?.status("The frame hides part of the screen: this system image has no overlay for its device profile and does not allow adding one (no root).");
+        return shape;
+      }
+      for (let attempt = 0; wrong.cutout && attempt < 10 && !signal.aborted; attempt++) {
+        if (attempt) await Bun.sleep(300);
+        shape = await readShape(adb, serial, {}, signal);
+        wrong = shapeMismatch(frame, shape);
+      }
+    }
+    if ((wrong.corners || wrong.cutout) && !signal.aborted) {
+      const missing = wrong.corners && wrong.cutout ? "rounded corners or camera cutout" : wrong.corners ? "rounded corners" : "camera cutout";
+      this.events?.status(`The device does not report its frame's ${missing}; the frame may hide part of the screen.`);
+    }
+    return shape;
+  }
+
   async close(): Promise<void> {
+    this.closing.abort();
     if (this.touching) { this.contact(this.touching.x, this.touching.y, 0, this.touching.pinch); this.touching = undefined; }
     this.cancelStream?.();
     this.input?.end();

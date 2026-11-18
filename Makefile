@@ -7,8 +7,8 @@ ifneq ($(realpath $(ELIDE_SOURCE)),$(realpath ../elide))
 $(error ELIDE_SOURCE ($(ELIDE_SOURCE)) is not ../elide, the checkout crates/broker/Cargo.toml builds against; link it there instead)
 endif
 
-.PHONY: build broker test test-unit test-plain fmt check check-elide types smoke link repl test-surface android test-android test-android-unit
-build: android broker
+.PHONY: build broker test test-unit test-plain fmt check check-elide types smoke link repl test-surface android test-android test-android-unit ios test-ios test-ios-unit
+build: android ios broker
 broker:
 	cargo build --release -p elide-tern-broker
 	mkdir -p dist
@@ -19,12 +19,21 @@ broker:
 android:
 	bun scripts/build-android.ts
 test-android-unit:
-	bun test tests/android-elide.test.ts tests/android-sdk.test.ts tests/android-pair.test.ts
+	bun test tests/android-elide.test.ts tests/android-sdk.test.ts tests/android-pair.test.ts tests/android-frames.test.ts
 test-android: android
 	python3 tests/android.py --image "$(ANDROID_IMAGE)" $(if $(ANDROID_SDK),--sdk "$(ANDROID_SDK)")
+ios:
+	bun scripts/build-ios.ts
+test-ios-unit:
+	bun test tests/ios-simctl.test.ts tests/ios-simulator.test.ts tests/ios-chrome.test.ts tests/ios-devicectl.test.ts
+test-ios: ios
+	python3 -u tests/ios.py
 .PHONY: test-android-run
 test-android-run: android
 	python3 -u tests/android_run.py --runtime "$(RUNTIME)" --project "$(ANDROID_PROJECT)"
+.PHONY: test-ios-run
+test-ios-run: ios
+	python3 -u tests/ios_run.py --runtime "$(RUNTIME)" --project "$(IOS_PROJECT)"
 .PHONY: test-android-pair
 test-android-pair: android
 	python3 -u tests/android_pair.py
@@ -45,6 +54,7 @@ test-plain:
 	$(LUA) tests/shell.lua
 	$(LUA) tests/broker.lua
 	$(MAKE) test-android-unit
+	$(MAKE) test-ios-unit
 	python3 tests/install.py
 test-unit: broker test-plain
 	cargo test --workspace
