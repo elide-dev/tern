@@ -693,6 +693,9 @@ local function show(cx, device, replace, context, target, previews)
     if device.physical or device.start then
       if config.android_sdk then
         add("--sdk", plugin_path(config.android_sdk))
+      elseif device.physical and device.sdk then
+        -- An announced phone is mirrored over the adb of the SDK Elide used.
+        add("--sdk", device.sdk)
       end
     end
     if device.physical then
@@ -1166,17 +1169,19 @@ function M.followed(cx, pane)
   watch(cx, follow)
 end
 
--- Markers the helper leaves when an Elide command boots an emulator through the launcher the
--- host's spawn hook names (`start --held --announce`, android/sdk.ts `announceStart`):
--- `{ name, pane, time }`, the AVD and the pane the command ran in. However that command was
--- started (typed, wrapped, Run again, `elide build android-emulator`), the window showing the
--- pane opens the device pane beside it. A marker no window claims expires.
+-- Markers Elide leaves in the directory the host's spawn hook names (ELIDE_ANDROID_EMULATOR_ANNOUNCE)
+-- once a command settles on a device. An emulator, booted through the launcher or adopted running,
+-- is `<AVD>.json`, `{ name, serial, pane, sdk, time }`; a physical device is `@<serial>.json`,
+-- `{ physical = true, serial, pane, sdk, time }`, with no `name`. `pane` is the pane the command ran
+-- in and `sdk` the SDK it used. However that command was started (typed, wrapped, Run again,
+-- `elide build android-emulator`), the window showing the pane opens the device pane beside it. A
+-- marker no window claims expires.
 local STARTED = tern.plugin.data .. "/android/started"
 local STARTED_SECONDS = 120
 
--- Shows AVD `name` beside `pane` once adb lists its emulator and it advertises a display. It
--- registers seconds after `start --held` returns, hence `tries`, two seconds apart. `sdk` is the
--- SDK the helper started it from, so the lookup asks the same adb.
+-- Shows AVD `name` beside `pane` once adb lists its emulator and it advertises a display. A
+-- booting emulator registers seconds after `start --held` returns, hence `tries`, two seconds
+-- apart. `sdk` is the SDK Elide used, so the lookup asks the same adb.
 local function show_started(cx, pane, name, sdk, tries)
   local arguments = {}
   if type(sdk) == "string" and not (configuration() or {}).android_sdk then
@@ -1203,6 +1208,37 @@ local function show_started(cx, pane, name, sdk, tries)
   end)
 end
 
+-- Shows physical device `serial` beside `pane`, mirrored over the same adb as `sdk`, once adb lists
+-- it ready: a phone still asking to allow USB debugging is `unauthorized`, hence `tries`, two
+-- seconds apart.
+local function show_attached(cx, pane, serial, sdk, tries)
+  local arguments = {}
+  if type(sdk) ~= "string" or (configuration() or {}).android_sdk then
+    sdk = nil
+  else
+    arguments = { "--sdk", sdk }
+  end
+  request(cx, {}, "list", arguments, function(current, value)
+    for _, device in value.devices or {} do
+      if device.serial == serial and device.state == "device" then
+        show(current, { name = device.name, serial = serial, physical = true, sdk = sdk }, nil, nil, pane, true)
+        return
+      end
+    end
+    if tries > 1 then
+      tern.timer(2000, function(fresh)
+        if fresh and fresh.session:pane(pane) then
+          show_attached(fresh, pane, serial, sdk, tries - 1)
+        end
+      end)
+    end
+  end, function(current, message)
+    if current then
+      current:toast("error", "Could not show " .. serial .. ": " .. tostring(message))
+    end
+  end)
+end
+
 -- Claims the markers naming a pane of this window, each second.
 function M.watch_started(cx)
   if cx.hosts:current().kind == "local" and tern.fs.exists(STARTED) then
@@ -1214,14 +1250,18 @@ function M.watch_started(cx)
         end)
         local valid = ok
           and type(marker) == "table"
-          and type(marker.name) == "string"
+          and (type(marker.name) == "string" or (marker.physical == true and type(marker.serial) == "string"))
           and type(marker.pane) == "number"
           and type(marker.time) == "number"
         if not valid or os.time() - marker.time > STARTED_SECONDS then
           pcall(tern.fs.remove, path)
         elseif cx.session:pane(marker.pane) then
           pcall(tern.fs.remove, path)
-          show_started(cx, marker.pane, marker.name, marker.sdk, 30)
+          if marker.physical == true then
+            show_attached(cx, marker.pane, marker.serial, marker.sdk, 30)
+          else
+            show_started(cx, marker.pane, marker.name, marker.sdk, 30)
+          end
         end
       end
     end

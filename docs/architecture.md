@@ -334,19 +334,25 @@ of the workspace's bottom terminal (the toolbar hands actions that terminal), el
 editor. A page showing its summary (`main.activity.summary`) ended without a finished build,
 and so did a pane that closed or
 exited: no device pane. A pane without a surface 3 s after it opened is plain output, and gets
-the device pane then. An Elide command run any other way reaches the same pane through the
-launcher. The host half's `spawn` hook sets `ELIDE_ANDROID_EMULATOR_LAUNCHER` in every new shell to
-the helper's `start --held --announce <plugin data>/android/started --name` as a JSON array; Elide
-runs it (AVD appended) instead of booting its own emulator unless `--window`/`--no-window` was
-passed, so the emulator advertises its token gRPC endpoint. Once the emulator holds the AVD the
-helper writes a marker there, `{name, pane, sdk, time}` with the asking shell's `TERN_PANE` and
-the SDK it started from (written aside and renamed; no pane, no marker). Each window reads the
+the device pane then. An Elide command run any other way reaches the same pane through Elide's
+announcement. The host half's `spawn` hook sets two variables in every new shell:
+`ELIDE_ANDROID_EMULATOR_LAUNCHER`, the helper's `start --held --name` as a JSON array, which Elide
+runs (AVD appended) instead of booting its own emulator unless `--window`/`--no-window` was
+passed, so the emulator advertises its token gRPC endpoint; and `ELIDE_ANDROID_EMULATOR_ANNOUNCE`,
+`<plugin data>/android/started`. Once Elide settles on an emulator, one it booted or one already
+running that it adopted, it writes `<AVD>.json` there, `{name, serial, pane, sdk, time}` with the
+asking shell's `TERN_PANE` and the SDK it used (written aside and renamed; no pane, no marker); on
+a physical device it writes `@<serial>.json` (serial percent-encoded), `{physical, serial, pane,
+sdk, time}` without `name`, which a plugin knowing emulators alone drops. Each window reads the
 directory every second (`android.watch_started`) and claims the markers naming one of its panes:
 it runs `list` (through the marker's SDK unless `android_sdk` is configured) every 2 s, up to 30
-times, until that AVD has a serial and advertises a display, then shows it beside that pane as
-Run's is; a failing `list` says so in a toast. A marker no window claims within 120 s is deleted.
-A phone, an emulator already running when the command started, or one with a window of its own
-gets no pane. Display panes are recorded per AVD name or physical serial (pane, name, serial) in
+times, until that AVD has a serial and advertises a display, or that phone is listed in state
+`device` (an `unauthorized` one waits for the user to allow USB debugging), then shows it beside
+that pane as Run's is (a pane already showing it is moved there; a phone is mirrored over that
+SDK's adb); a failing `list` says so in a toast. A marker no window claims within 120 s is
+deleted. An emulator with a window of its own or started by another tool without a token gRPC
+endpoint gets no pane.
+Display panes are recorded per AVD name or physical serial (pane, name, serial) in
 plugin kv under the window's key, so a reload still knows them; panes are matched by
 the title the display sets (`NAME`, `SERIAL`, then `NAME · SERIAL`), and a saved id whose pane
 now carries another title is dropped. On `pane_closed` for an emulator's pane, the plugin
@@ -436,7 +442,12 @@ disk no probe starts; palette commands then say what is missing.
   native Build surface, `elide build` in Tern draws that surface instead (`elide build
   --inspect` its task list: projects, then tasks folding their options, each with a play
   button that opens `elide://build` inline or builds in place on the full page), and the
-  lens only sees plain output (older runtimes, `elide javac`, `elide kotlinc`). `tap` shows
+  lens only sees plain output (older runtimes, `elide javac`, `elide kotlinc`). Likewise
+  `elide project info` draws the runtime's Project page (header, location, a workspace
+  root's members, the report's sections), read from `elide project info --format=json`:
+  inline, its Build tasks button and member buttons link `elide://tasks` and
+  `elide://project`; on the full page (the project menu's and palette's **Project info**)
+  they open the task list or the member's page in place, and `q` returns. `tap` shows
   `tern.ui.test_summary` and a table of top-level `ok` / `not ok` lines (5,000 rows at most)
   with each failure's YAML `message`.
 
@@ -453,6 +464,8 @@ contract Elide emits against:
 | `elide://tests?root=<abs>` | Opens the project's test runs for `root`. |
 | `elide://help?topic=<slug>` | Runs `<runtime> --ignore-version help elide://help?topic=<slug>` in a new pane beside the link's pane (a new tab when the link came from no pane); `elide help` resolves the URL to its topic. |
 | `elide://build?root=<abs>&target=<task>` | Runs `<runtime> --ignore-version build [--surface=screen] <task>` for `root` in a new pane beside the link's pane (a new tab when the link came from no pane): the task's Build page, or its plain output on a runtime without one. The task rows of `elide build --inspect` link here. |
+| `elide://tasks?root=<abs>` | Runs `<runtime> --ignore-version build [--surface=screen] --inspect` for `root` beside the link's pane: the project's Build tasks page. The Build tasks button of an inline `elide project info` links here. |
+| `elide://project?root=<abs>[&path=<abs>]` | Runs `<runtime> --ignore-version project info [--surface=screen]` in `path` (a workspace member of `root`, which must hold `elide.pkl`), else in `root`, beside the link's pane: that project's Project page. The member rows of an inline `elide project info` link here. |
 
 Rules, implemented by the pure parser `plugin/lib/links.luau` (unit-tested by
 `lua tests/links.lua`) and checked by the window route:
@@ -468,7 +481,7 @@ Rules, implemented by the pure parser `plugin/lib/links.luau` (unit-tested by
 - `path` must lie strictly inside `root`. A `root` must contain `elide.pkl`, and it is
   trusted only when this window detected that project itself (`links.known`): a link's
   text can be anything, such as an OSC 8 hyperlink in `cat`'s output. For any other root,
-  `debug`, `tests`, `build` and a `source` link that would attach the source block show a
+  `debug`, `tests`, `build`, `tasks`, `project` and a `source` link that would attach the source block show a
   picker naming the root, and act only when the user chooses to open it. Without `root`
   (`source` only), `path` must lie inside a project this window already detected. The
   linked file must exist. Links act on local hosts only.
