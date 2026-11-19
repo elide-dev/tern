@@ -19,6 +19,8 @@ local ACTIONS = {
   help = { keys = { topic = true }, required = { "topic" } },
   build = { keys = { root = true, target = true }, required = { "root", "target" } },
   toolchain = { keys = { root = true, tool = true }, required = { "root" } },
+  tasks = { keys = { root = true }, required = { "root" } },
+  project = { keys = { root = true, path = true }, required = { "root" } },
 }
 
 -- Decodes `%XX` escapes; nil for a malformed escape or a decoded control character.

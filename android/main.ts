@@ -5,7 +5,7 @@ import { MirroredDevice } from "./mirror";
 import { pairWithCode, runPairing } from "./pair";
 import { errorMessage } from "./process";
 import { createConfigured, NotAndroidError, projectInfo, ProjectChoiceError, resolveProject, resolveSdk } from "./project";
-import { AndroidSdk, announceStart, validateName } from "./sdk";
+import { AndroidSdk, validateName } from "./sdk";
 
 const NAVIGATION: readonly ToolbarButton[] = ["back", "home", "recents"];
 const USAGE = `Usage: elide-tern-android COMMAND [OPTIONS]
@@ -38,8 +38,6 @@ Options:
   --start             display: start the --name AVD unless it runs, showing progress
   --frame STYLE       display: device (the model's frame, default), rounded (no frame, rounded corners) or raw
   --held              start: return once the emulator holds the AVD, without waiting for adb
-  --announce DIR      start: leave a marker in DIR naming the AVD and this Tern pane (TERN_PANE),
-                      so the Elide plugin opens the device pane beside it
   --address HOST:PORT  pair: the address the device shows under its pairing code
   --code CODE          pair: the six-digit Wi-Fi pairing code
   --yes               Confirm deletion; never accepts SDK licenses
@@ -61,7 +59,7 @@ const SERIAL = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 type Command = "list" | "images" | "profiles" | "create" | "start" | "stop" | "delete" | "display" | "wait" | "pairing" | "pair";
 type Args = {
   command: Command; json: boolean; yes: boolean; start: boolean; held: boolean;
-  sdk?: string; root?: string; runtime?: string; name?: string; image?: string; device?: string; serial?: string; announce?: string;
+  sdk?: string; root?: string; runtime?: string; name?: string; image?: string; device?: string; serial?: string;
   address?: string; code?: string; frame?: string;
 };
 
@@ -71,7 +69,7 @@ function parseArgs(argv: string[]): Args {
   if (!command || !Object.hasOwn(commands, command)) throw new Error(`Expected a command.\n${USAGE}`);
   const args: Args = { command: command as Command, json: false, yes: false, start: false, held: false };
   const seen = new Set<string>();
-  const strings: Record<string, true> = { sdk: true, root: true, runtime: true, name: true, image: true, device: true, serial: true, announce: true, address: true, code: true, frame: true };
+  const strings: Record<string, true> = { sdk: true, root: true, runtime: true, name: true, image: true, device: true, serial: true, address: true, code: true, frame: true };
   for (let i = 1; i < argv.length; i++) {
     const flag = argv[i]!;
     const key = flag.slice(2);
@@ -94,7 +92,6 @@ function parseArgs(argv: string[]): Args {
   only("yes", ["delete"]);
   only("start", ["display"]);
   only("held", ["start"]);
-  only("announce", ["start"]);
   only("address", ["pair"]);
   only("code", ["pair"]);
   only("frame", ["display"]);
@@ -198,7 +195,6 @@ async function main(args: Args): Promise<void> {
     case "start": {
       const avd = selectedName();
       const started = await sdk.start(avd, undefined, args.held);
-      if (args.announce) await announceStart(args.announce, avd, process.env.TERN_PANE, root);
       result = { message: started.serial ? `${avd} is running.` : `${avd} is starting.`, name: avd, ...started };
       break;
     }
