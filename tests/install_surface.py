@@ -22,7 +22,7 @@ runtime = str(Path(args.runtime).resolve())
 host = root / 'dist/elide-tern-install'
 tern = shutil.which('tern')
 
-MANIFEST = 'amends "elide:project.pkl"\n\nname = "install-example"\n\ndependencies {\n  maven {\n    packages {\n      "%s"\n    }\n  }\n}\n'
+MANIFEST = 'amends "elide:project.pkl"\n\nname = "install-example"\n\ndependencies { "maven:%s" }\n'
 GUAVA = 'com.google.guava:guava:33.4.0-jre'
 PACKAGE_JSON = '{"dependencies":{"is-number":"7.0.0"}}\n'
 
@@ -43,6 +43,9 @@ with tempfile.TemporaryDirectory(prefix='install-') as temporary:
     state = Path(temporary)
     project = (state / 'Install λ').resolve()
     project.mkdir()
+    source = project / 'src/main/java/Example.java'
+    source.parent.mkdir(parents=True)
+    source.write_text('final class Example {}\n')
     manifest = project / 'elide.pkl'
     manifest.write_text(MANIFEST % GUAVA)
     socket = state / 'control.sock'
@@ -136,6 +139,8 @@ with tempfile.TemporaryDirectory(prefix='install-') as temporary:
             run('--surface=screen')
             wait(lambda: status('Up to date'), timeout=300)
             assert 'com.google.guava:guava' in tree('[data-role="install-tree"]'), tree()
+            graphs = tree('[data-role="install-graphs"]')
+            assert 'Resolving main JVM dependencies' in graphs and 'maven-graph-' not in graphs, graphs
             assert not nodes('[data-role="install-transfers"]'), tree()
             assert 'Reused' in tree('[data-role="install-stats"]'), tree()
             wait(lambda: len(reports()) >= 2)
@@ -243,12 +248,16 @@ with tempfile.TemporaryDirectory(prefix='install-') as temporary:
             # when its leg ends (pytools reports no live progress).
             python = (state / 'pypi-only').resolve()
             python.mkdir()
-            (python / 'elide.pkl').write_text('amends "elide:project.pkl"\n\nname = "pypi-example"\n\ndependencies {\n  pypi {\n    packages {\n      "six==1.17.0"\n    }\n  }\n}\n')
+            (python / 'elide.pkl').write_text('amends "elide:project.pkl"\n\nname = "pypi-example"\n\ndependencies { "pypi:six==1.17.0" }\n')
+            # A rejected manifest is a contract failure, not a missing optional resolver.
+            subprocess.run([runtime, 'project', 'info', '--format=json'], cwd=python,
+                           stdout=subprocess.DEVNULL, check=True, timeout=60)
             probe = subprocess.run([runtime, 'install', '--ecosystems=pypi'], cwd=python, capture_output=True, text=True, timeout=600)
-            if probe.returncode != 0:
-                pypi = 'PyPI skipped: this runtime could not install PyPI packages'
+            if probe.returncode != 0 and 'Python tooling is not available' in probe.stderr:
+                pypi = 'PyPI skipped: Python tooling is not installed'
                 print('NOTE:', pypi, probe.stderr[-500:])
             else:
+                probe.check_returncode()
                 ctl('run', 'cd ' + shlex.quote(str(python)) + ' && ' + shlex.join([str(host), runtime, '--surface=screen', '--ecosystems=pypi', '--fresh']))
                 wait(lambda: nodes('.sf-dock'))
                 wait(lambda: status('Installed'), timeout=300)
