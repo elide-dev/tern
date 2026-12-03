@@ -1,4 +1,4 @@
-import { runDisplay } from "./display";
+import { runDisplay, type FrameStyle, type ToolbarButton } from "./display";
 import { EmulatorDevice } from "./emulator";
 import { advertisements, emulatorEndpoint } from "./grpc";
 import { MirroredDevice } from "./mirror";
@@ -7,6 +7,7 @@ import { errorMessage } from "./process";
 import { createConfigured, NotAndroidError, projectInfo, ProjectChoiceError, resolveProject, resolveSdk } from "./project";
 import { AndroidSdk, announceStart, validateName } from "./sdk";
 
+const NAVIGATION: readonly ToolbarButton[] = ["back", "home", "recents"];
 const USAGE = `Usage: elide-tern-android COMMAND [OPTIONS]
 
 Commands:
@@ -35,6 +36,7 @@ Options:
   --device PROFILE    Hardware profile ID (create; list with profiles)
   --serial SERIAL     Exact emulator-PORT to stop; emulator or device serial to display
   --start             display: start the --name AVD unless it runs, showing progress
+  --frame STYLE       display: device (the model's frame, default), rounded (no frame, rounded corners) or raw
   --held              start: return once the emulator holds the AVD, without waiting for adb
   --announce DIR      start: leave a marker in DIR naming the AVD and this Tern pane (TERN_PANE),
                       so the Elide plugin opens the device pane beside it
@@ -60,7 +62,7 @@ type Command = "list" | "images" | "profiles" | "create" | "start" | "stop" | "d
 type Args = {
   command: Command; json: boolean; yes: boolean; start: boolean; held: boolean;
   sdk?: string; root?: string; runtime?: string; name?: string; image?: string; device?: string; serial?: string; announce?: string;
-  address?: string; code?: string;
+  address?: string; code?: string; frame?: string;
 };
 
 function parseArgs(argv: string[]): Args {
@@ -69,7 +71,7 @@ function parseArgs(argv: string[]): Args {
   if (!command || !Object.hasOwn(commands, command)) throw new Error(`Expected a command.\n${USAGE}`);
   const args: Args = { command: command as Command, json: false, yes: false, start: false, held: false };
   const seen = new Set<string>();
-  const strings: Record<string, true> = { sdk: true, root: true, runtime: true, name: true, image: true, device: true, serial: true, announce: true, address: true, code: true };
+  const strings: Record<string, true> = { sdk: true, root: true, runtime: true, name: true, image: true, device: true, serial: true, announce: true, address: true, code: true, frame: true };
   for (let i = 1; i < argv.length; i++) {
     const flag = argv[i]!;
     const key = flag.slice(2);
@@ -95,6 +97,8 @@ function parseArgs(argv: string[]): Args {
   only("announce", ["start"]);
   only("address", ["pair"]);
   only("code", ["pair"]);
+  only("frame", ["display"]);
+  if (args.frame !== undefined && !["device", "rounded", "raw"].includes(args.frame)) throw new Error("--frame must be device, rounded or raw.");
   only("json", ["list", "images", "profiles", "create", "start", "stop", "delete", "wait", "pairing", "pair"]);
   if (args.runtime && !args.root) throw new Error("--runtime is only needed with --root; omit it for standalone commands.");
   if (args.command === "display" && args.start) {
@@ -123,6 +127,7 @@ function parseArgs(argv: string[]): Args {
 async function main(args: Args): Promise<void> {
   if (args.command === "display") {
     const { name, serial } = args;
+    const style = (args.frame ?? "device") as FrameStyle;
     if (args.start) {
       await runDisplay(name!, async (progress, signal) => {
         progress(`Starting ${name}…`);
@@ -131,14 +136,14 @@ async function main(args: Args): Promise<void> {
         const started = await sdk.start(name!, signal);
         progress(`Connecting to ${name}…`);
         return new EmulatorDevice(await emulatorEndpoint(started.serial, name));
-      });
+      }, style, NAVIGATION);
     } else if (name || EMULATOR.test(serial!)) {
-      await runDisplay(name ?? serial!, async () => new EmulatorDevice(await emulatorEndpoint(serial, name)));
+      await runDisplay(name ?? serial!, async () => new EmulatorDevice(await emulatorEndpoint(serial, name)), style, NAVIGATION);
     } else {
       await runDisplay(serial!, async (_progress, signal) => {
         const sdk = new AndroidSdk(resolveSdk(args.sdk));
         return MirroredDevice.connect(await sdk.tool("adb"), serial!, sdk.env, signal);
-      });
+      }, style, NAVIGATION);
     }
     return;
   }

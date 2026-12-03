@@ -3,5 +3,6 @@
   "broker": "../dist/elide-tern-broker",
   "runtime": "elide",
   "android": "../dist/elide-tern-android",
+  "ios": "../dist/elide-tern-ios",
   "_comment": "Tests and serving launch as `<runtime> test|serve <subject>`; broker-backed surfaces as `<runtime> tern <repl|project|debug|compose>`. Set `repl`, `serve`, `test`, `project`, `debug` or `compose` to an explicit launcher executable (for example `../dist/elide-tern-compose`) to override one surface during development."
 }

@@ -1,3 +1,4 @@
+local ios = require("./ios")
 local ui = tern.ui
 local M = {}
 local entries = {}
@@ -7,6 +8,23 @@ local displays = {}
 local DISPLAYS = "android:displays"
 local configuration, plugin_path, runtime_path
 local refresh
+-- The device view's frame style, shared by every window; `display --frame` takes `value`.
+local FRAME = "android:frame"
+local FRAMES = {
+  { value = "device", label = "Device frame", detail = "The device's own frame, or a generic one" },
+  { value = "rounded", label = "Rounded corners", detail = "No frame; the screen inset, with rounded corners" },
+  { value = "raw", label = "Screen only", detail = "The plain rectangular screen" },
+}
+
+local function frame_style()
+  local chosen = tern.kv.get(FRAME)
+  for _, style in FRAMES do
+    if style.value == chosen then
+      return style
+    end
+  end
+  return FRAMES[1]
+end
 
 local function key(cx, pane)
   return "android:" .. cx:window_key() .. ":" .. tostring(pane)
@@ -205,6 +223,7 @@ local function render(cx, state)
   end
   table.insert(controls, button("plus", "Create virtual device…", "create", disabled))
   table.insert(controls, button("wifi", "Pair device over Wi-Fi…", "pair", disabled))
+  table.insert(controls, button("smartphone", "Device frame: " .. frame_style().label .. "…", "frame", state.busy))
   table.insert(
     controls,
     button("refresh", state.sdk and ("Refresh · SDK " .. state.sdk) or "Refresh", "refresh", state.busy, state.busy)
@@ -224,6 +243,10 @@ local function render(cx, state)
   table.insert(view, ui.node("col", { gap = "sm" }, rows))
   if summary then
     table.insert(view, summary)
+  end
+  -- The Android list failing (no SDK) leaves the iOS half usable.
+  for _, node in ios.section(state, state.busy) do
+    table.insert(view, node)
   end
   cx.canvas:set(state.pane, { view = ui.node("col", { role = "android-manager", gap = "md" }, view) })
 end
@@ -330,6 +353,7 @@ local function request(cx, state, command, arguments, callback, failure)
 end
 
 refresh = function(cx, state)
+  ios.refresh(cx, state)
   request(cx, state, "list", {}, function(current, value)
     state.sdk, state.avds, state.devices, state.project =
       value.sdk, value.avds or {}, value.devices or {}, value.project
@@ -512,6 +536,9 @@ local function shows(info, device)
   if info.kind ~= "agent" then
     return false
   end
+  if device.ios then
+    return info.title == ios.title(device)
+  end
   local title = info.title
   if device.physical then
     return device.serial ~= nil and (title == device.serial or title == (device.name or "") .. " · " .. device.serial)
@@ -521,6 +548,9 @@ local function shows(info, device)
 end
 
 local function display_key(device)
+  if device.ios then
+    return "ios:" .. device.udid
+  end
   return device.physical and device.serial or ("avd:" .. device.name)
 end
 
@@ -528,10 +558,40 @@ local function displays_key(cx)
   return DISPLAYS .. ":" .. cx:window_key()
 end
 
+-- An open iOS simulator display, preferably in `near`'s tab: the pane a run's simulator takes the
+-- place of, so runs reuse one simulator pane rather than opening one per simulator. A display is
+-- recorded in `displays`, or (after a plugin reload) titled `NAME · <first 8 of the UDID>`.
+local function simulator_pane(cx, near)
+  local recorded = {}
+  for _, known in displays do
+    if known.ios then
+      recorded[known.pane] = true
+    end
+  end
+  local tab = near and cx.session:pane(near) and cx.session:tab_of(near)
+  local found
+  for _, info in cx.session:panes() do
+    local titled = type(info.title) == "string" and string.find(info.title, " · %x%x%x%x%x%x%x%x$") ~= nil
+    if info.kind == "agent" and info.exited == nil and (recorded[info.pane] or titled) then
+      if tab and info.tab == tab then
+        return info.pane
+      end
+      found = found or info.pane
+    end
+  end
+  return found
+end
+
 -- Records `device`'s pane, closes the panes it replaces (`closing`) and focuses it.
 local function finish(cx, device, pane, closing)
-  displays[display_key(device)] =
-    { pane = pane, name = device.name, serial = device.serial, physical = device.physical == true }
+  displays[display_key(device)] = {
+    pane = pane,
+    name = device.name,
+    serial = device.serial,
+    physical = device.physical == true,
+    ios = device.ios == true,
+    udid = device.udid,
+  }
   tern.kv.set(displays_key(cx), displays)
   for _, closed in closing do
     if closed ~= pane and cx.session:pane(closed) then
@@ -565,7 +625,7 @@ end
 -- closes. Without a place it opens beside `target` when given, else beside the focused pane.
 -- `context` is the manager's project, whose SDK a start uses.
 local function show(cx, device, replace, context, target, previews)
-  if not device.serial and not device.start then
+  if not device.ios and not device.serial and not device.start then
     return
   end
   replace = replace and cx.session:pane(replace) and replace
@@ -601,7 +661,7 @@ local function show(cx, device, replace, context, target, previews)
   end
   -- A view that could not open its device says so in its title (android/display.ts): a new one
   -- takes its place.
-  local label = if device.physical then device.serial else device.name
+  local label = if device.ios then ios.title(device) elseif device.physical then device.serial else device.name
   for _, candidate in (if label then cx.session:panes() else {}) do
     if candidate.kind == "agent" and candidate.title == label .. " (failed)" then
       place = place or candidate.pane
@@ -619,26 +679,32 @@ local function show(cx, device, replace, context, target, previews)
     return
   end
   local config = configuration() or {}
-  local argv = { plugin_path(config.android or "../dist/elide-tern-android"), "display" }
-  local function add(...)
-    for _, value in { ... } do
-      table.insert(argv, value)
-    end
-  end
-  if device.physical or device.start then
-    if config.android_sdk then
-      add("--sdk", plugin_path(config.android_sdk))
-    end
-  end
-  if device.physical then
-    add("--serial", device.serial)
-  elseif device.start then
-    add("--name", device.name, "--start")
-    if context then
-      add("--root", context.root, "--runtime", runtime_path(config))
-    end
+  local argv
+  if device.ios then
+    argv = ios.argv(device, frame_style().value)
   else
-    add("--serial", device.serial, "--name", device.name)
+    argv = { plugin_path(config.android or "../dist/elide-tern-android"), "display" }
+    local function add(...)
+      for _, value in { ... } do
+        table.insert(argv, value)
+      end
+    end
+    add("--frame", frame_style().value)
+    if device.physical or device.start then
+      if config.android_sdk then
+        add("--sdk", plugin_path(config.android_sdk))
+      end
+    end
+    if device.physical then
+      add("--serial", device.serial)
+    elseif device.start then
+      add("--name", device.name, "--start")
+      if context then
+        add("--root", context.root, "--runtime", runtime_path(config))
+      end
+    else
+      add("--serial", device.serial, "--name", device.name)
+    end
   end
   local command = {}
   for _, value in argv do
@@ -787,6 +853,29 @@ local function create(cx, state)
         end)
       end
     end)
+  end)
+end
+
+-- Asks for the frame style of device views opened from now on; re-renders `state`'s manager when given.
+local function choose_frame(cx, state)
+  local current = frame_style().value
+  local items = {}
+  for _, style in FRAMES do
+    table.insert(
+      items,
+      { label = style.label, detail = style.detail, value = style.value, current = style.value == current }
+    )
+  end
+  cx:pick({ placeholder = "Device frame", icon = "smartphone", items = items }):next(function(item, err, fresh)
+    if err and fresh then
+      fresh:toast("error", err)
+    elseif item and fresh then
+      tern.kv.set(FRAME, item.value)
+      fresh:toast("info", "Device frame: " .. item.label, "Applies to device views opened from now on.")
+      if state and alive(fresh, state) then
+        render(fresh, state)
+      end
+    end
   end)
 end
 
@@ -1159,7 +1248,7 @@ function M.open(cx, context, target)
     end
   end
   local pane, problem = cx.canvas:open({
-    title = "Android devices",
+    title = "Devices",
     about = context and context.root or "Device manager",
     view = ui.node("col", { role = "android-manager" }, {}),
     target = target,
@@ -1167,7 +1256,7 @@ function M.open(cx, context, target)
     focus = true,
   })
   if not pane then
-    cx:toast("error", problem or "Could not open Android devices.")
+    cx:toast("error", problem or "Could not open the device manager.")
     return nil
   end
   local state = { pane = pane, context = context }
@@ -1179,6 +1268,17 @@ end
 
 function M.install(config, path, runtime)
   configuration, plugin_path, runtime_path = config, path, runtime
+  ios.install(config, path, {
+    button = button,
+    device_row = device_row,
+    render = render,
+    alive = alive,
+    show = show,
+    simulator_pane = simulator_pane,
+    entries = entries,
+    frame_style = frame_style,
+    local_host = local_host,
+  })
   -- QR modules are 6 px with a 4-module quiet zone, black on white in either theme: a scanner
   -- needs dark on light.
   local widths = {}
@@ -1215,6 +1315,14 @@ function M.install(config, path, runtime)
     icon = "smartphone",
     run = function(cx)
       M.open(cx)
+    end,
+  })
+  tern.command({
+    id = "android_frame",
+    title = "Set device frame style",
+    icon = "smartphone",
+    run = function(cx)
+      choose_frame(cx)
     end,
   })
   for _, spec in
@@ -1283,8 +1391,14 @@ function M.install(config, path, runtime)
     if state.busy then
       return true
     end
+    if string.sub(event.act, 1, 4) == "ios-" then
+      ios.action(cx, state, event.act)
+      return true
+    end
     if event.act == "refresh" then
       refresh(cx, state)
+    elseif event.act == "frame" then
+      choose_frame(cx, state)
     elseif not state.failed then
       if event.act == "create" then
         create(cx, state)
@@ -1326,7 +1440,9 @@ function M.install(config, path, runtime)
         displays[id] = nil
         tern.kv.set(displays_key(cx), displays)
         -- However the pane closed, an emulator it showed keeps running unless the user stops it.
-        if not display.physical and display.name then
+        if display.ios then
+          ios.closed(cx, display)
+        elseif not display.physical and display.name then
           offer_stop(cx, display.name)
         end
       end

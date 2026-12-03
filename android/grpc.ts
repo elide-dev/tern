@@ -89,6 +89,14 @@ function discoveryDirectory(): string {
   return path.join(os.tmpdir(), `android-${os.userInfo().username}`, "avd/running");
 }
 
+/** `key=value` lines, as the emulator writes its .ini files. */
+export function iniValues(text: string): Map<string, string> {
+  return new Map(text.split(/\r?\n/).flatMap(line => {
+    const index = line.indexOf("=");
+    return index > 0 ? [[line.slice(0, index).trim(), line.slice(index + 1).trim()] as const] : [];
+  }));
+}
+
 export async function advertisements(): Promise<Advertisement[]> {
   const directory = discoveryDirectory();
   const files = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
@@ -101,10 +109,7 @@ export async function advertisements(): Promise<Advertisement[]> {
     if (!pid) continue;
     try { process.kill(pid, 0); } catch { continue; } // Crashed emulators leave stale advertisements.
     const text = await readFile(path.join(directory, file), "utf8").catch(() => "");
-    const values = new Map(text.split(/\r?\n/).flatMap(line => {
-      const index = line.indexOf("=");
-      return index > 0 ? [[line.slice(0, index).trim(), line.slice(index + 1).trim()] as const] : [];
-    }));
+    const values = iniValues(text);
     const consolePort = values.get("port.serial");
     if (!consolePort || !/^\d+$/.test(consolePort)) continue;
     const port = Number(values.get("grpc.port"));

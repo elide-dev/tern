@@ -22,7 +22,7 @@ import tarfile
 
 SOURCE = Path(__file__).resolve().parents[1]
 PLATFORM = 'macos-arm64'
-HELPERS = ['broker', 'worker', 'android']
+HELPERS = ['broker', 'worker', 'android', 'ios', 'ios-screen']
 
 
 def version():

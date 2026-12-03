@@ -1,0 +1,1355 @@
+{
+ "source": "https://android.googlesource.com/platform/tools/adt/idea/+/b8f0cfa28d55caeeb84f0b336c08346f12484df1/artwork/resources/device-art-resources",
+ "frames": [
+  {
+   "id": "automotive_1024",
+   "devices": [],
+   "models": [],
+   "variants": [
+    {
+     "path": "automotive_1024",
+     "display": {
+      "width": 1024,
+      "height": 768
+     },
+     "files": {
+      "layout": "a4581d4e1f237c1fa2f9f7f331b2be03842d5b83e7a055cd185f593a709a5a52",
+      "back.png": "9357ad91f2c413ad745572d089c256f08476519761615bafb47c329757925df0"
+     }
+    }
+   ]
+  },
+  {
+   "id": "automotive_landscape",
+   "devices": [],
+   "models": [],
+   "variants": [
+    {
+     "path": "automotive_landscape",
+     "display": {
+      "width": 1080,
+      "height": 600
+     },
+     "files": {
+      "layout": "adc5af294a0f05f196c5ec6f8f4e0f3f23a740f7dc9264a8c88c9fb045a3ebcc",
+      "back.png": "d13e42ea261bbd5f94faf70b73746dc3d259c9ff75e484453f13b250e0caaeed"
+     }
+    }
+   ]
+  },
+  {
+   "id": "automotive_large_portrait",
+   "devices": [],
+   "models": [],
+   "variants": [
+    {
+     "path": "automotive_large_portrait",
+     "display": {
+      "width": 1280,
+      "height": 1606
+     },
+     "files": {
+      "layout": "5055d1265fe56f55ca4a95a3920af190b2a64fb7f5a303f7cbbd184df987f60c",
+      "back.png": "f31c3037af30566ad2ddad55835b32d6db7999129503403ba9706b334017a348"
+     }
+    }
+   ]
+  },
+  {
+   "id": "automotive_ultrawide_cutout",
+   "devices": [],
+   "models": [],
+   "variants": [
+    {
+     "path": "automotive_ultrawide_cutout",
+     "display": {
+      "width": 3904,
+      "height": 1320
+     },
+     "files": {
+      "layout": "6741d968a94b81cf33022361d8159e0686cc3e4b583ed6ba9049c3074b601da6",
+      "back.png": "cf7d8e2b16e5001713e8b9728f4637726145d2829ed3f4dc064b93e98d9b61a6"
+     }
+    }
+   ]
+  },
+  {
+   "id": "galaxy_nexus",
+   "devices": [
+    "maguro",
+    "toro",
+    "toroplus"
+   ],
+   "models": [
+    "galaxy nexus"
+   ],
+   "variants": [
+    {
+     "path": "galaxy_nexus",
+     "display": {
+      "width": 720,
+      "height": 1280
+     },
+     "files": {
+      "layout": "98dffaaf43f48b54a3a108a1d3a589e9645913cd8dba75fad70b561ac0b2943e",
+      "port_back.webp": "cdf51ac705961c5c986dbb029b846d3f79e2d17bb4456fcc86792107ca4d10f2"
+     }
+    }
+   ]
+  },
+  {
+   "id": "nexus_10",
+   "devices": [
+    "manta"
+   ],
+   "models": [
+    "nexus 10"
+   ],
+   "variants": [
+    {
+     "path": "nexus_10",
+     "display": {
+      "width": 1600,
+      "height": 2560
+     },
+     "files": {
+      "layout": "295dba1ad728ecf8102dc78e70bd1ddc078e5f68110a79fb32b281a4880b8cff",
+      "port_back.webp": "b1cd327d4793e4bd965a003e3e40f7cd4900b32c74fff195dbc7c9f69d7d340c"
+     }
+    }
+   ]
+  },
+  {
+   "id": "nexus_4",
+   "devices": [
+    "mako"
+   ],
+   "models": [
+    "nexus 4"
+   ],
+   "variants": [
+    {
+     "path": "nexus_4",
+     "display": {
+      "width": 768,
+      "height": 1280
+     },
+     "files": {
+      "layout": "3c3cdece4eaa878ba0f9a7dab4572831f9bfe4dfb415c1eaf556fce0a109426d",
+      "port_back.webp": "db037290f8ee55cda0aeda9b43f75c1ca2c9cc5518701ac3c3958d23a3e8ba21"
+     }
+    }
+   ]
+  },
+  {
+   "id": "nexus_5",
+   "devices": [
+    "hammerhead"
+   ],
+   "models": [
+    "nexus 5"
+   ],
+   "variants": [
+    {
+     "path": "nexus_5",
+     "display": {
+      "width": 1080,
+      "height": 1920
+     },
+     "files": {
+      "layout": "d5ff64584503fdf622efe16559efab10b9a3257b2b6bebdd6c7b0577fe190c48",
+      "port_back.webp": "2fae13571501f44ecd434e870b309c8056ed783351995f9de2a51b4c4720ee61"
+     }
+    }
+   ]
+  },
+  {
+   "id": "nexus_5x",
+   "devices": [
+    "bullhead"
+   ],
+   "models": [
+    "nexus 5x"
+   ],
+   "variants": [
+    {
+     "path": "nexus_5x",
+     "display": {
+      "width": 1080,
+      "height": 1920
+     },
+     "files": {
+      "layout": "a9f02098dc2a9db4732e66a92e778803dc0be6efffc4ce577d0e47b1f955cc22",
+      "port_back.webp": "728b0dc2213e4fcc12a48e6963da21a349b36ad73bdc76338467829bf36ce94a"
+     }
+    }
+   ]
+  },
+  {
+   "id": "nexus_6",
+   "devices": [
+    "shamu"
+   ],
+   "models": [
+    "nexus 6"
+   ],
+   "variants": [
+    {
+     "path": "nexus_6",
+     "display": {
+      "width": 1440,
+      "height": 2560
+     },
+     "files": {
+      "layout": "7a9613a973f6e5122791c6522cc83b7982a32ae36926622c3c05e57db66e0a79",
+      "port_back.webp": "342ed27f3c5e97bd5da3ae745787dd87b9879219cc417a613e7fb567075a467d"
+     }
+    }
+   ]
+  },
+  {
+   "id": "nexus_6p",
+   "devices": [
+    "angler"
+   ],
+   "models": [
+    "nexus 6p"
+   ],
+   "variants": [
+    {
+     "path": "nexus_6p",
+     "display": {
+      "width": 1440,
+      "height": 2560
+     },
+     "files": {
+      "layout": "52770bc7f380cc633b9d5974cc65d98de5efb3412acf6e4b9d98534ddf9c6993",
+      "port_back.webp": "c461790a159402cb8a5c8ae4db3aaf28df58b5e4de0dbdfe57e9b4ba01975441"
+     }
+    }
+   ]
+  },
+  {
+   "id": "nexus_7",
+   "devices": [
+    "grouper",
+    "tilapia"
+   ],
+   "models": [],
+   "variants": [
+    {
+     "path": "nexus_7",
+     "display": {
+      "width": 800,
+      "height": 1280
+     },
+     "files": {
+      "layout": "5175c83eb1d86c464218951a2873f0d28153f27bbba30dea906a1da1255d4f54",
+      "port_back.webp": "9d89b273cb63557bcfafeefd7908679e1fb64bdd52101852062ff096f5200384"
+     }
+    }
+   ]
+  },
+  {
+   "id": "nexus_7_2013",
+   "devices": [
+    "flo",
+    "deb"
+   ],
+   "models": [],
+   "variants": [
+    {
+     "path": "nexus_7_2013",
+     "display": {
+      "width": 1200,
+      "height": 1920
+     },
+     "files": {
+      "layout": "d1400e120e2a8c3d22de6af84283d8a774e081c8b95e0fe3cc322deb14af1d6d",
+      "port_back.webp": "444b5aa63f252935fe24b8ad1f2debfb70a528e6c69e969035d6730a255876ed"
+     }
+    }
+   ]
+  },
+  {
+   "id": "nexus_9",
+   "devices": [
+    "flounder",
+    "flounder_lte"
+   ],
+   "models": [
+    "nexus 9"
+   ],
+   "variants": [
+    {
+     "path": "nexus_9",
+     "display": {
+      "width": 1536,
+      "height": 2048
+     },
+     "files": {
+      "layout": "26fd7abbbd94577a684346ab7c9aac7e5c222b2391a3eb53c0d7c9230d420eec",
+      "port_back.webp": "d0019e020c092e0f86324ba412c6aaab17b574397ad5bfdaf8cf96c2101faea9"
+     }
+    }
+   ]
+  },
+  {
+   "id": "nexus_one",
+   "devices": [
+    "passion"
+   ],
+   "models": [
+    "nexus one"
+   ],
+   "variants": [
+    {
+     "path": "nexus_one",
+     "display": {
+      "width": 480,
+      "height": 800
+     },
+     "files": {
+      "layout": "f4991dd35d80df9c55da27e406c1b88ded7407ddff475dacbb4bc7ebd12e3747",
+      "port_back.webp": "8fb99f88468e621a924fcc19523609746754e939b915f20e157237849d82f1a6"
+     }
+    }
+   ]
+  },
+  {
+   "id": "nexus_s",
+   "devices": [
+    "crespo",
+    "crespo4g"
+   ],
+   "models": [
+    "nexus s"
+   ],
+   "variants": [
+    {
+     "path": "nexus_s",
+     "display": {
+      "width": 480,
+      "height": 800
+     },
+     "files": {
+      "layout": "7b0e7010bc69ef5a8af273b1f3987be893aa4b71bc22ae9f0d2a4cb967a2961d",
+      "port_back.webp": "22fb813784aec996cfc936de3d1e6f058ef8137ade1a26a048e0f187fa3e351e"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel",
+   "devices": [],
+   "models": [],
+   "variants": [
+    {
+     "path": "pixel",
+     "display": {
+      "width": 1080,
+      "height": 1920
+     },
+     "files": {
+      "layout": "45e16167b9902f2ce088f19b72c6c4681313abeb4b6803448a359d8b177f2318",
+      "port_back.webp": "95481142838dbceff8a8ad5a0506cc2454b9d4ac12a6fe5b9848835b8ba42fb4"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_10",
+   "devices": [
+    "frankel"
+   ],
+   "models": [
+    "pixel 10"
+   ],
+   "variants": [
+    {
+     "path": "pixel_10",
+     "display": {
+      "width": 1080,
+      "height": 2424
+     },
+     "files": {
+      "layout": "fa856e1054696fef3a30a914461becac4aa7751f17a19e5d7861ff68eacf2cda",
+      "back.webp": "40b5a80d374bbd1160db38612dbdd2c9c053124d705530e4025640831354144c",
+      "mask.webp": "c707fc9497744c9d3b3a3d255821eb8321606f24e120ce9b554934567ad7df41"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_10_pro",
+   "devices": [
+    "blazer"
+   ],
+   "models": [
+    "pixel 10 pro"
+   ],
+   "variants": [
+    {
+     "path": "pixel_10_pro",
+     "display": {
+      "width": 1280,
+      "height": 2856
+     },
+     "files": {
+      "layout": "083d24d0c42a0e3b13c0d44ad70921109d33e6764f41e3440d0d538e9551476b",
+      "back.webp": "e21487b8a953f84c685478f609747bb8c3c51350451d1152594746fe41aa7903",
+      "mask.webp": "b47546422e36fa002dc174dc204cd166eef9d5c2b6b79fcd5fbedfcf0121c31f"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_10_pro_fold",
+   "devices": [
+    "rango"
+   ],
+   "models": [
+    "pixel 10 pro fold"
+   ],
+   "variants": [
+    {
+     "path": "pixel_10_pro_fold/default",
+     "display": {
+      "width": 2076,
+      "height": 2152
+     },
+     "files": {
+      "layout": "c364d549ed818357241563e4bf2db18a66e6127311e0a5ca65115128e6da2d66",
+      "back.webp": "e81e502e6f0ddccd88ab8bd517defaea46b346fdadb05c10fa918ec3b5b401e7",
+      "mask.webp": "e1f480353b9f8edd7f4285d74914ee1fedb3aa2a44027481a9d2f9de35225a19"
+     }
+    },
+    {
+     "path": "pixel_10_pro_fold/closed",
+     "display": {
+      "width": 1080,
+      "height": 2364
+     },
+     "files": {
+      "layout": "429b83a82bb2dd1cd8c1f467282eefaad38f63636a2a1836567a3bf5adf51232",
+      "back.webp": "f935d250955e45094202661abc381158f7f54ef7e70f6d6224f03f87d715ac5c",
+      "mask.webp": "d1a702ae5fd9d2dcc0bf70775c9c1221c78cd54cd5bc81a4c68ecae4d9f9b8e2"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_10_pro_xl",
+   "devices": [
+    "mustang"
+   ],
+   "models": [
+    "pixel 10 pro xl"
+   ],
+   "variants": [
+    {
+     "path": "pixel_10_pro_xl",
+     "display": {
+      "width": 1344,
+      "height": 2992
+     },
+     "files": {
+      "layout": "06be35ed54705835df6ff75d12239f968a5dcb6867d04df891725a545863e9be",
+      "back.webp": "fc48dbc8140a5fff31bd5b0106858286d239a9d7e0f429b316678e733a7d224c",
+      "mask.webp": "b13940dc9f6f1b4c4f7690f7aaf278cf289f034bf2be8f5c05f308c5c5a296e4"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_10a",
+   "devices": [
+    "stallion"
+   ],
+   "models": [
+    "pixel 10a"
+   ],
+   "variants": [
+    {
+     "path": "pixel_10a",
+     "display": {
+      "width": 1080,
+      "height": 2424
+     },
+     "files": {
+      "layout": "a69bd45323f7b299242483f87493936b56098631fb40e48da6d645d294712a13",
+      "back.webp": "57ad27e14cd71c980913876118408954569ab6e4a985608266a1a5b1b38f543e",
+      "mask.webp": "fdb07c5c8f617906b0c80bdde2d977f2e8f985f1230e1193b055888b9cc695c2"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_2",
+   "devices": [
+    "walleye"
+   ],
+   "models": [
+    "pixel 2"
+   ],
+   "variants": [
+    {
+     "path": "pixel_2",
+     "display": {
+      "width": 1080,
+      "height": 1920
+     },
+     "files": {
+      "layout": "5d53ec8bfb43ad87c2789ff6eeab490c071b07c5f22d6bb065e83fafd54daf24",
+      "port_back.webp": "b51f0031ca0c49146a2ce829e360867423126d0aad8a1c882f2a5ebcff0b43c6"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_2_xl",
+   "devices": [
+    "taimen"
+   ],
+   "models": [
+    "pixel 2 xl"
+   ],
+   "variants": [
+    {
+     "path": "pixel_2_xl",
+     "display": {
+      "width": 1440,
+      "height": 2880
+     },
+     "files": {
+      "layout": "38cbf0a2f4cd62f84b10a2ed756ed7aa885151c12d35fbfa11471328317faeb5",
+      "port_back.webp": "d3d662e5e1e3662d9f0fcc27302ce1e3f75ae7f51463e120eabb8dde4c0f4d86",
+      "round_corners.webp": "5446bb15bf89c24a834189fb42edb5aee686c1478cff16edd9fd9a674993955c"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_3",
+   "devices": [
+    "blueline"
+   ],
+   "models": [
+    "pixel 3"
+   ],
+   "variants": [
+    {
+     "path": "pixel_3",
+     "display": {
+      "width": 1080,
+      "height": 2160
+     },
+     "files": {
+      "layout": "6facd7b553b2af3faa3514399002d46a5416eb8ebc330cc19ceeb87daf66a374",
+      "port_back.webp": "c77ad65a1cc0e3d9b6670cd5b5371d4326789debdc474d9b9df8b6378a33dad1",
+      "round_corners.webp": "02d818d833da830e61ac1630c041c6a50d94fbe0e1132ced31c0c6476d875486"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_3_xl",
+   "devices": [
+    "crosshatch"
+   ],
+   "models": [
+    "pixel 3 xl"
+   ],
+   "variants": [
+    {
+     "path": "pixel_3_xl",
+     "display": {
+      "width": 1440,
+      "height": 2960
+     },
+     "files": {
+      "layout": "e5edc820f361b6e67dc9f320591a1f462e258b0814091c3d7bb33f9be4abdb6c",
+      "port_back.webp": "b8b3a8bd92b723dadcacdd7959e3776d646bc595cc0940ad04c0af6d25f538e0",
+      "round_corners.webp": "dea7617f3312d3dfbdf83e2a96b2ced263a1461aa69dc94a688e58097d2f3731"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_3a",
+   "devices": [
+    "sargo"
+   ],
+   "models": [
+    "pixel 3a"
+   ],
+   "variants": [
+    {
+     "path": "pixel_3a",
+     "display": {
+      "width": 1080,
+      "height": 2220
+     },
+     "files": {
+      "layout": "c0506c16469d659b53d1864cea17d6df165d88ef1617f1a9972c3684f933521e",
+      "port_back.webp": "d4876577aa45a719df0a97425ade3b443f02b832d46f47c6df924d36786f64af",
+      "rounded_corners.webp": "b8a8bfc7c7f826b15ffe7d41e9501286f5326f07dac92d011e2aa4c6c9ba5300"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_3a_xl",
+   "devices": [
+    "bonito"
+   ],
+   "models": [
+    "pixel 3a xl"
+   ],
+   "variants": [
+    {
+     "path": "pixel_3a_xl",
+     "display": {
+      "width": 1080,
+      "height": 2160
+     },
+     "files": {
+      "layout": "d95ed5521e3edc09166892b3090b1f098da3ab7752628fcebca8f40f05e60d04",
+      "port_back.webp": "ef13b22f67318fd26f4a5018f7163b259ede7ca2bcbf2de1fe9cec0b71429d63",
+      "rounded_corners.webp": "84bf12099b18a21dcb980c428029bbb34a4b6f4923591947aae96750d1f462bd"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_4",
+   "devices": [
+    "flame"
+   ],
+   "models": [
+    "pixel 4"
+   ],
+   "variants": [
+    {
+     "path": "pixel_4",
+     "display": {
+      "width": 1080,
+      "height": 2280
+     },
+     "files": {
+      "layout": "adb9d4cc3d1943ebffe78d78293b77a59efa8a5d411c5e2a2d74498c76ab6e1a",
+      "back.webp": "5244b35336353fad4f07d226af991d17ac99038f55be5706062ee3624ce62efb",
+      "mask.webp": "de23ff9ec35c355c5a6fc741e90dcdac14cae9687b24327db49bb9ff864631e7"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_4_xl",
+   "devices": [
+    "coral"
+   ],
+   "models": [
+    "pixel 4 xl"
+   ],
+   "variants": [
+    {
+     "path": "pixel_4_xl",
+     "display": {
+      "width": 1440,
+      "height": 3040
+     },
+     "files": {
+      "layout": "8c9f149dd25d02d34deee017ffe09e14d8b9467dee52ead3d1d07878a1644b18",
+      "back.webp": "d4a357626623e4075e277027cbd54cedbb944034daac402a1892737ad2821ea8",
+      "mask.webp": "07fabded7f2f92d4afcbe1be2d6e183d32052a5c93f632bb19f8f1dadfd67a3d"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_4a",
+   "devices": [
+    "sunfish"
+   ],
+   "models": [
+    "pixel 4a"
+   ],
+   "variants": [
+    {
+     "path": "pixel_4a",
+     "display": {
+      "width": 1080,
+      "height": 2340
+     },
+     "files": {
+      "layout": "b838993582afb1ad87216a73a42f64f3afb0f056689a777cd88f19c1e1c81305",
+      "back.webp": "0e625ed165a3ed1fb1f11df9f13cd0624b8dce74976e8353d56c8d75a95c9ca7",
+      "mask.webp": "abb352cefba43422c1b36a61b3f2667519959c9f6de705ecc9d6c3f74479b5af"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_4a_5g",
+   "devices": [
+    "bramble"
+   ],
+   "models": [
+    "pixel 4a (5g)"
+   ],
+   "variants": [
+    {
+     "path": "pixel_4a_5g",
+     "display": {
+      "width": 1080,
+      "height": 2340
+     },
+     "files": {
+      "layout": "b838993582afb1ad87216a73a42f64f3afb0f056689a777cd88f19c1e1c81305",
+      "back.webp": "0e625ed165a3ed1fb1f11df9f13cd0624b8dce74976e8353d56c8d75a95c9ca7",
+      "mask.webp": "abb352cefba43422c1b36a61b3f2667519959c9f6de705ecc9d6c3f74479b5af"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_5",
+   "devices": [
+    "redfin"
+   ],
+   "models": [
+    "pixel 5"
+   ],
+   "variants": [
+    {
+     "path": "pixel_5",
+     "display": {
+      "width": 1080,
+      "height": 2340
+     },
+     "files": {
+      "layout": "57ffc2577431a74bfa9c2040ff6840c05744dc101872d7865a9ca304f3c209cb",
+      "back.webp": "0fc5ada16caa45ee403e82563d4f5ccbdb822eddbf1d8bb77f858e778a585798",
+      "mask.webp": "86dfd11e52e908cce1ad21df3292a36a996240242eb1b46099695b20084d3746"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_6",
+   "devices": [
+    "oriole"
+   ],
+   "models": [
+    "pixel 6"
+   ],
+   "variants": [
+    {
+     "path": "pixel_6",
+     "display": {
+      "width": 1080,
+      "height": 2400
+     },
+     "files": {
+      "layout": "29eb8dbfa067acba32ee073f3d9c17d819a8bbf7c262442bfedad7e9a3630649",
+      "back.webp": "e09d63e42b034476d3a5a6db7f9a2f6e09565467db5c2c632c1ac28af82b73f3",
+      "mask.webp": "d9624326d4bd14e0103452463dae09fad7bf06913e7a3440d7d0652c0ab76b5c"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_6_pro",
+   "devices": [
+    "raven"
+   ],
+   "models": [
+    "pixel 6 pro"
+   ],
+   "variants": [
+    {
+     "path": "pixel_6_pro",
+     "display": {
+      "width": 1440,
+      "height": 3120
+     },
+     "files": {
+      "layout": "057f5b2c33766d7cdf0467f5c400ff0c6e3458e7b1e16f10c14e75978239c7e2",
+      "back.webp": "a4288119d3bcdc06b2f4d62f7680b8430beadda612ec34e211e3569cb465c0ee",
+      "mask.webp": "0c10d02472636e26a4a7f25431c3ae39f2aa9245ff4334676cf4db58d9624cd5"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_6a",
+   "devices": [
+    "bluejay"
+   ],
+   "models": [
+    "pixel 6a"
+   ],
+   "variants": [
+    {
+     "path": "pixel_6a",
+     "display": {
+      "width": 1080,
+      "height": 2400
+     },
+     "files": {
+      "layout": "c704a66cb8da8c8c1f38f9c4f7d6f95fbf08e77d20283d56724fb01cf924340b",
+      "back.webp": "edb58e39eaef6e565e5c878293e868a77e60d8755c90dcc2bcc7b2a4dfeda9c6",
+      "mask.webp": "36c30872fd35ad0453304e5b87c43c7a56d4c157c5ba9df1ea25102ba90da379"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_7",
+   "devices": [
+    "panther"
+   ],
+   "models": [
+    "pixel 7"
+   ],
+   "variants": [
+    {
+     "path": "pixel_7",
+     "display": {
+      "width": 1080,
+      "height": 2400
+     },
+     "files": {
+      "layout": "25a6c319f5e8ad399c5ffdae5895149e59e7cfe8e2ba5652ed6ec6143572b375",
+      "back.webp": "90c2aa5af3931c37366f519befa9e3565bdcb28542071f0920e123a3c551f4a6",
+      "mask.webp": "f8502556c018bcbeffaace4dd0fa79c857ffbabdb41cb7263e71657f13ed4215"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_7_pro",
+   "devices": [
+    "cheetah"
+   ],
+   "models": [
+    "pixel 7 pro"
+   ],
+   "variants": [
+    {
+     "path": "pixel_7_pro",
+     "display": {
+      "width": 1440,
+      "height": 3120
+     },
+     "files": {
+      "layout": "dff0ae00c7e9d2236aaad4934ad156a488ae952cfdc0e0d02487178326271179",
+      "back.webp": "f3897119c111de02d97eb7f1098cc18d7d49ca7dc931fd32d1b545c6b267cbec",
+      "mask.webp": "eee189c513add4f4295f7c48fa19c8cbfa7ef921cfed6f218a79a731358f861c"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_7a",
+   "devices": [
+    "lynx"
+   ],
+   "models": [
+    "pixel 7a"
+   ],
+   "variants": [
+    {
+     "path": "pixel_7a",
+     "display": {
+      "width": 1080,
+      "height": 2400
+     },
+     "files": {
+      "layout": "02e570418a782116a50287abec64b3cfc1b8af8fe577b1f5fae9bb43f14ea94e",
+      "back.webp": "0bdfa8d4594f7ab5f5f56e90d12398b92d8d3f8144a5b8b32deb456665d15c57",
+      "mask.webp": "2525b8336d844cd8e8a47501afa4986afc9a33dc003c9972aaae88f2496976ce"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_8",
+   "devices": [
+    "shiba"
+   ],
+   "models": [
+    "pixel 8"
+   ],
+   "variants": [
+    {
+     "path": "pixel_8",
+     "display": {
+      "width": 1080,
+      "height": 2400
+     },
+     "files": {
+      "layout": "55a41af64bf950aaa69a6ce6a30d6a764347eecd7ef465e42258597e2e65d6d1",
+      "back.webp": "bcf45f3011cebab4f32c6104954359d474ebb884df195a762bf70a43d2536723",
+      "mask.webp": "68aa7cc1df5b81c8e4e64c536a38410348e909577a833a6869b9e67065058e73"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_8_pro",
+   "devices": [
+    "husky"
+   ],
+   "models": [
+    "pixel 8 pro"
+   ],
+   "variants": [
+    {
+     "path": "pixel_8_pro",
+     "display": {
+      "width": 1344,
+      "height": 2992
+     },
+     "files": {
+      "layout": "021a57835575460edb9ea3ccb0f42d68437103667c68084c5af219656d77aee4",
+      "back.webp": "dcd52899d29f057f6c28333f4afa3e47be38e08eb328a00fd8291009b49771db",
+      "mask.webp": "cb140e5dd92fa18216b4859dd6fc266fac62da03f2d4168cdbb948eec744b7bc"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_8a",
+   "devices": [
+    "akita"
+   ],
+   "models": [
+    "pixel 8a"
+   ],
+   "variants": [
+    {
+     "path": "pixel_8a",
+     "display": {
+      "width": 1080,
+      "height": 2400
+     },
+     "files": {
+      "layout": "3371746a4a73cf420baa2d6f01af756cbd4c2647230027eca022e56dba25b993",
+      "back.webp": "99e1dabd05ce884f7a24bf79a7c8cb34d3b96b1dc513b8c7801dbf9feb1007f5",
+      "mask.webp": "68aa7cc1df5b81c8e4e64c536a38410348e909577a833a6869b9e67065058e73"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_9",
+   "devices": [
+    "tokay"
+   ],
+   "models": [
+    "pixel 9"
+   ],
+   "variants": [
+    {
+     "path": "pixel_9",
+     "display": {
+      "width": 1080,
+      "height": 2424
+     },
+     "files": {
+      "layout": "fd024b14e9d7c38042be3d2bd4dad0e93fb3d6cfe0e1884a1d15d23063103e4a",
+      "back.webp": "d8ed1bcf314de2c293ee7ba7744349fa9233d24d47798189f9660369cae16f2d",
+      "mask.webp": "6f4fb00c5147da694c4d0b3c45c0b580db94b81b77528985b6f30e4c944f1ac4"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_9_pro",
+   "devices": [
+    "caiman"
+   ],
+   "models": [
+    "pixel 9 pro"
+   ],
+   "variants": [
+    {
+     "path": "pixel_9_pro",
+     "display": {
+      "width": 1280,
+      "height": 2856
+     },
+     "files": {
+      "layout": "c1c8ec185ef5c64082f94eb3b5937a3e788d3ee74e98fd072cdc28c9e71f79c7",
+      "back.webp": "f4f11252c4b97eadcfc82178fd56f8f73aa088036055ed040879a30e8854b715",
+      "mask.webp": "c1c2f5575e9c51a68b0e470e769e6058c65b2a7b64c696b0312871b221288c8b"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_9_pro_fold",
+   "devices": [
+    "comet"
+   ],
+   "models": [
+    "pixel 9 pro fold"
+   ],
+   "variants": [
+    {
+     "path": "pixel_9_pro_fold/default",
+     "display": {
+      "width": 2076,
+      "height": 2152
+     },
+     "files": {
+      "layout": "fb9785de6e06dba0a748b98a37ab7c0106222337d590992f8014902bcfff036f",
+      "back.webp": "3732758960b0beca3ef4a5a7f865f3e10505b6735291ca6fb72130986fe1f02f",
+      "mask.webp": "301cf15d986bab4664d09249ec8dd661e47c2eda06f0fb5a9859f2c6d2ad10ce"
+     }
+    },
+    {
+     "path": "pixel_9_pro_fold/closed",
+     "display": {
+      "width": 1080,
+      "height": 2424
+     },
+     "files": {
+      "layout": "5aea7d9189479c1081454e6bfa633027a449e48f889e26429d3b682780dc2154",
+      "back.webp": "1f2c18b68e591ba8d98a019e02919f2b13a9b8e43ae756cd7f9ad865544b13d5",
+      "mask.webp": "80b0fba132e863bd44fcaa98f0a8549ae765dac028a18528180bdd7980ed5658"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_9_pro_xl",
+   "devices": [
+    "komodo"
+   ],
+   "models": [
+    "pixel 9 pro xl"
+   ],
+   "variants": [
+    {
+     "path": "pixel_9_pro_xl",
+     "display": {
+      "width": 1344,
+      "height": 2992
+     },
+     "files": {
+      "layout": "d69eff621c95658d0af8c8b9fd129f934f513ad38f762966953bb572223b9d8c",
+      "back.webp": "c8b43443d7e4512937feb0d613bcdf8b4f35f828f1c88c08c1e762bf2674cf7c",
+      "mask.webp": "252672b62f74d9a46df58d22c2afb3ad26a57bfdac1a1a21f3bf7984c998188f"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_9a",
+   "devices": [
+    "tegu"
+   ],
+   "models": [
+    "pixel 9a"
+   ],
+   "variants": [
+    {
+     "path": "pixel_9a",
+     "display": {
+      "width": 1080,
+      "height": 2424
+     },
+     "files": {
+      "layout": "f49e0c6ad5ded30b091a60a9f8f2d75281bb5d82e94342ff937abe1a7faf0768",
+      "back.webp": "98fc6720ef77a1b4cf501ebda129dcf2f0469053417683ffa5bc39cac71f2321",
+      "mask.webp": "d532bf2e5cb0b8fee440098e9972cef69f470bac568aed9968770483150ee1c3"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_c",
+   "devices": [
+    "dragon"
+   ],
+   "models": [
+    "pixel c"
+   ],
+   "variants": [
+    {
+     "path": "pixel_c",
+     "display": {
+      "width": 1800,
+      "height": 2560
+     },
+     "files": {
+      "layout": "b199e0c09489248b015c3f76bfcd3411ab5d783fa0cd74ba191f680f20368d4e",
+      "port_back.webp": "8110a6ee3bd047596448f36c42ef41d2e12194121dfd8005a1581773c3c4e778"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_fold",
+   "devices": [
+    "felix"
+   ],
+   "models": [
+    "pixel fold"
+   ],
+   "variants": [
+    {
+     "path": "pixel_fold/default",
+     "display": {
+      "width": 2208,
+      "height": 1840
+     },
+     "files": {
+      "layout": "25cc59e6ce8eb0b4ccdfa998505a014032c9b47ec752f34f63a1d5e13e8e3d0a",
+      "back.webp": "995e19d88824cf6b99c4b3c7fb2f0c362ea15d1ac51e74f57de3012efc00cecc",
+      "mask.webp": "b24d0e023cef71d2a7fb54e5005da22cea5ab8bfa302fe3d831f331e19881cc5"
+     }
+    },
+    {
+     "path": "pixel_fold/closed",
+     "display": {
+      "width": 1080,
+      "height": 2092
+     },
+     "files": {
+      "layout": "32bc5b2ce371153185f7d3151321933ce2e56fd2b02e3f9d4be05baa2716c773",
+      "back.webp": "51844772ad9dbd7af836f5bf9f29c72a82fe78ffcdd4dd286b3134f98ba1e884",
+      "mask.webp": "62c1d2c45f029c6ffff3afd9845a0ae6cdef8d9fcd7e89d1f1772ed38758f6e1"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_silver",
+   "devices": [],
+   "models": [],
+   "variants": [
+    {
+     "path": "pixel_silver",
+     "display": {
+      "width": 1080,
+      "height": 1920
+     },
+     "files": {
+      "layout": "344a5a86175c9f255791928559116f67e6839aea9e5be742cff6e31b02e10212",
+      "port_back.webp": "5ec917ac31dee053c7040b692ade61dad3d8c8b55d3cbb877ba6ba5adec82e10"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_tablet",
+   "devices": [
+    "tangorpro"
+   ],
+   "models": [
+    "pixel tablet"
+   ],
+   "variants": [
+    {
+     "path": "pixel_tablet",
+     "display": {
+      "width": 2560,
+      "height": 1600
+     },
+     "files": {
+      "layout": "b7bbbf3b6669fa162517553fd01becca4def3b6070c550b25581d59a74ca291e",
+      "back.webp": "d692ee75a15ce7222738f4ce0729f5d4035a167ba574fac3c618e40981f6e057",
+      "mask.webp": "c27107c4d52f5eb0b55dd3bc0e376fa5d22d5ab698a796ee32e316180a6124dd"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_xl",
+   "devices": [],
+   "models": [],
+   "variants": [
+    {
+     "path": "pixel_xl",
+     "display": {
+      "width": 1440,
+      "height": 2560
+     },
+     "files": {
+      "layout": "797df78440cc0ee9a906766167ab87d1b5b08aa1fcbb541562e65ff6f38aa75c",
+      "port_back.webp": "d2a15eb4d941024cb31b3ebe9ae1817fead200c51b1ee27cf2e26839a2deef55"
+     }
+    }
+   ]
+  },
+  {
+   "id": "pixel_xl_silver",
+   "devices": [],
+   "models": [],
+   "variants": [
+    {
+     "path": "pixel_xl_silver",
+     "display": {
+      "width": 1440,
+      "height": 2560
+     },
+     "files": {
+      "layout": "f1005532e9cb6af1fcdc38e80e7e8eabb079bcee48a62aee8c32e8297ac6191d",
+      "port_back.webp": "51ff44f5640257e9cf3c41a786518f638f2a3eabec853b3c26814673767f8024"
+     }
+    }
+   ]
+  },
+  {
+   "id": "tv_1080p",
+   "devices": [],
+   "models": [],
+   "variants": [
+    {
+     "path": "tv_1080p",
+     "display": {
+      "width": 1920,
+      "height": 1080
+     },
+     "files": {
+      "layout": "81d35007e18d38170a5ca60bf09d74413ce33508863f9f26e63a4c528eef4f87",
+      "back.png": "c1b5e481086939f67920d0faa46096a20e9dc1df2309b3db199f15bd7fd01e3c"
+     }
+    }
+   ]
+  },
+  {
+   "id": "tv_4k",
+   "devices": [],
+   "models": [],
+   "variants": [
+    {
+     "path": "tv_4k",
+     "display": {
+      "width": 3840,
+      "height": 2160
+     },
+     "files": {
+      "layout": "4ba6c03a347aa055a17677df6dd85992359ffbff07aeeacee8fd809ccff0305c",
+      "back.png": "d0f5d55d96c14934bbe90172f7e10c6bde076ec3fc9ce32e4f4b5008465bbe74"
+     }
+    }
+   ]
+  },
+  {
+   "id": "tv_720p",
+   "devices": [],
+   "models": [],
+   "variants": [
+    {
+     "path": "tv_720p",
+     "display": {
+      "width": 1280,
+      "height": 720
+     },
+     "files": {
+      "layout": "86cdab075b087dc0648dc2bb0c55d2965e8325705569a07e67117834635c34eb",
+      "back.png": "90d08a08cba31b07868112b20d17761c223c7999ac44fa5112870e0ae25a45c8"
+     }
+    }
+   ]
+  },
+  {
+   "id": "wearos_large_round",
+   "devices": [],
+   "models": [],
+   "variants": [
+    {
+     "path": "wearos_large_round",
+     "display": {
+      "width": 454,
+      "height": 454
+     },
+     "files": {
+      "layout": "af545affad0054847a0217134f144d0337b1d94f45d59a0b9d7791f1a9c7aa07",
+      "device_bezel.png": "cce24ab9505b1a73c34b4d07cfaef55d60d9372a513e372b55b5fe81939bffb6",
+      "device_mask.png": "65b6eedcad8e1e08d887d20fcb8e5cf28038f0901513b1c1353bcfd64313d0ed"
+     }
+    }
+   ]
+  },
+  {
+   "id": "wearos_rect",
+   "devices": [],
+   "models": [],
+   "variants": [
+    {
+     "path": "wearos_rect",
+     "display": {
+      "width": 402,
+      "height": 476
+     },
+     "files": {
+      "layout": "0c131298277064c3fa49af3a350beda7535579c9de46387745d1dab5c52f7491",
+      "device_bezel.png": "3ae6c916e0a99fefa64181bfb35830f54aeaefe34abc41d6611ab34d0f2f724d"
+     }
+    }
+   ]
+  },
+  {
+   "id": "wearos_small_round",
+   "devices": [],
+   "models": [],
+   "variants": [
+    {
+     "path": "wearos_small_round",
+     "display": {
+      "width": 384,
+      "height": 384
+     },
+     "files": {
+      "layout": "70685572379d83df668a1f1df15445aae6c45f76a2b78718ac1e0d3517bc9912",
+      "device_bezel.png": "679c591fb363ff2893f29bfb8eba5ce0835aea7e49c6d80b1557c2c1c73e8e23",
+      "device_mask.png": "4c2f6dbd48497fe8907c2e78994e56621a142e0f864f8129f408e500bc6c1007"
+     }
+    }
+   ]
+  },
+  {
+   "id": "wearos_square",
+   "devices": [],
+   "models": [],
+   "variants": [
+    {
+     "path": "wearos_square",
+     "display": {
+      "width": 360,
+      "height": 360
+     },
+     "files": {
+      "layout": "ca8e40b375944dbc15b0a18777a439f34dfeccacbfec972d8ee8feda214249a4",
+      "device_bezel.png": "d73476cc1109ca9deeab1bce634b00fe747f162dc7cb042f6feac3d0886df02c"
+     }
+    }
+   ]
+  },
+  {
+   "id": "wearos_xl_round",
+   "devices": [],
+   "models": [],
+   "variants": [
+    {
+     "path": "wearos_xl_round",
+     "display": {
+      "width": 480,
+      "height": 480
+     },
+     "files": {
+      "layout": "a50aacca3facd4a370d78c3e54d3a010b9137c8ec4873a3b8386c8f86b9fcbd0",
+      "device_bezel.png": "d108e427e72e9daa3500b01235362abb4f08e69b40f0217d0ef98a7467b1ca6f",
+      "device_mask.png": "ff66e8d744cc1cad087d3b60b0b015c571a6eb4c35fd1ab2382d22e44b7d11e8"
+     }
+    }
+   ]
+  }
+ ]
+}

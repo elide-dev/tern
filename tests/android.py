@@ -66,14 +66,16 @@ def display_check(serial):
         # Graphics, pixel mouse, kitty keyboard, 10x20 px cells, 600x800 px window, DA1.
         os.write(master, b'\x1b_Gi=31;OK\x1b\\' + b'\x1b[?1016;2$y' + b'\x1b[?0u' + b'\x1b[6;20;10t'
                  + b'\x1b[4;800;600t' + b'\x1b[?62;c')
-        frame = rb'\x1b_Ga=T,f=24,s=(\d+),v=(\d+),i=1,[^;]*t=f;([A-Za-z0-9+/=]+)\x1b\\'
+        frame = rb'\x1b_Ga=T,f=(24|32),s=(\d+),v=(\d+),i=1,[^;]*t=f;([A-Za-z0-9+/=]+)\x1b\\'
         read_until(lambda: re.search(frame, buffer))
-        width, height, encoded = re.search(frame, buffer).groups()
+        depth, width, height, encoded = re.search(frame, buffer).groups()
         width, height = int(width), int(height)
         # The frame fills at most the 60x39-cell area above the toolbar row.
         assert 0 < width <= 600 and 0 < height <= 780, (width, height)
-        assert os.path.getsize(base64.b64decode(encoded)) == width * height * 3
+        assert os.path.getsize(base64.b64decode(encoded)) == width * height * (4 if depth == b'32' else 3)
         os.write(master, b'\x1b_Gi=1;OK\x1b\\')
+        # The device frame follows, drawn over the screen's edges.
+        read_until(lambda: re.search(rb'\x1b_Ga=T,f=32,s=\d+,v=\d+,i=2,', buffer))
         assert b'\x1b[?1016h' in buffer and b'\x1b[>25u' in buffer, buffer[-2000:]
         process.send_signal(signal.SIGHUP)
         # Keep reading: the exit restores the terminal, and an unread pty would stall that output.

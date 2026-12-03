@@ -2,14 +2,15 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { button as renderButton, panel, pill } from "./icons";
+import { matches, oriented, renderSkin, resolveSkin, roundCorners, stockSkin, type Model, type Rect, type Rotation, type Shape, type Size, type Skin } from "./skin";
 
 /**
- * Shows one Android device inside the terminal it runs in: frames are drawn with the kitty graphics
+ * Shows one device inside the terminal it runs in: frames are drawn with the kitty graphics
  * protocol, SGR mouse reports become touches and kitty keyboard reports become key events. The
  * bottom row holds the device's buttons. The device outlives the view.
  */
 
-export type Frame = { data: Buffer; width: number; height: number };
+export type Frame = { data: Buffer; width: number; height: number; rotation: Rotation };
 export type Modifiers = { ctrl: boolean; alt: boolean; shift: boolean };
 export type Wheel = "up" | "down" | "left" | "right";
 export type ToolbarButton = "back" | "home" | "recents" | "power" | "volume-down" | "volume-up" | "rotate-left" | "rotate-right";
@@ -29,6 +30,17 @@ export interface Device {
   press(button: ToolbarButton): void;
   /** After a lost connection: the closing line when the device itself went away, else undefined. */
   ended(waiting: () => boolean): Promise<string | undefined>;
+  /** Valid after open(). */
+  model(): Model;
+  /**
+   * Has the device lay out around a framed screen's rounded corners and cutout where it can,
+   * then reports its display's corner radius and camera cutout. Valid after open().
+   * `frame`: the shape the frame art leaves visible; a device that reports otherwise is made to
+   * match where it can.
+   */
+  shape(frame?: Shape): Promise<Shape>;
+  /** Its own frame art, in place of the skin lookup by model. Valid after open(). */
+  skin?(): Promise<Skin | undefined>;
   close(): Promise<void>;
 }
 
@@ -36,6 +48,8 @@ const ESC = "\x1b";
 /** Appended to the view's title when it could not open its device (the window half matches it). */
 const FAILED_TITLE = " (failed)";
 const FRAME_ID = 1;
+/** The device frame drawn over the screen's edges. */
+const SKIN_ID = 2;
 const QUERY_ID = 31;
 /** Toolbar images: buttons from ICON_ID (by their index in ACTS), then the panel behind them. */
 const ICON_ID = 40;
@@ -49,11 +63,10 @@ const SCREEN_OFF = "The screen is off. Press Power to wake it.";
 /** Times a dropped connection to a device that is still there is opened again. */
 const RECONNECTS = 3;
 type Act = ToolbarButton | "close";
-/** The device's navigation buttons sit in the middle, hardware keys left of them, rotation right; Close ends the bar. */
-const NAVIGATION: Act[] = ["back", "home", "recents"];
+/** The device's navigation buttons (the caller's) sit in the middle, hardware keys left of them, rotation right; Close ends the bar. */
 const HARDWARE: Act[] = ["power", "volume-down", "volume-up"];
 const ROTATION: Act[] = ["rotate-left", "rotate-right"];
-const ACTS: Act[] = [...NAVIGATION, ...HARDWARE, ...ROTATION, "close"];
+const ACTS: Act[] = ["back", "home", "recents", ...HARDWARE, ...ROTATION, "close"];
 
 /** W3C key names for kitty functional key codes and legacy CSI finals. */
 const KITTY_KEYS: Record<number, string> = {
@@ -75,6 +88,11 @@ const WHEELS: Wheel[] = ["up", "down", "left", "right"];
 type Geometry = { cols: number; rows: number; cellWidth: number; cellHeight: number };
 type Rgb = readonly [number, number, number];
 type Slot = { act: Act; from: number; to: number };
+/** Where the latest frame sits (pane pixels), its corner radius, and the device frame over it. */
+type View = { key: string; left: number; top: number; radius: number; overlay?: Rect & { data: Buffer } };
+
+/** device: the model's frame (a generic one without art); rounded: no frame, rounded corners; raw: the bare screen. */
+export type FrameStyle = "device" | "rounded" | "raw";
 
 const mix = (a: Rgb, b: Rgb, amount: number): Rgb => [0, 1, 2].map(i => Math.round(a[i]! + (b[i]! - a[i]!) * amount)) as unknown as Rgb;
 /** An image transmission, split into the protocol's 4096-byte chunks. */
@@ -101,7 +119,12 @@ const wrap = (text: string, room: number) => text.split("\n").flatMap(paragraph 
 /** Connects the device while the view shows progress; `progress` names the current step. */
 export type Connect = (progress: (step: string) => void, signal: AbortSignal) => Promise<Device>;
 
-export async function runDisplay(title: string, connect: Connect): Promise<void> {
+/** The device's frame art: its own when it has one, else the skin its model resolves to. */
+export function frameArt(device: Device, model: Model): Promise<Skin | undefined> {
+  return (device.skin ? device.skin() : resolveSkin(model)).catch(() => undefined);
+}
+
+export async function runDisplay(title: string, connect: Connect, style: FrameStyle, navigation: readonly ToolbarButton[]): Promise<void> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error("display needs an interactive terminal with kitty graphics, such as a Tern pane.");
   const out = (text: string) => { process.stdout.write(text); };
   const decoder = new TextDecoder();
@@ -115,6 +138,10 @@ export async function runDisplay(title: string, connect: Connect): Promise<void>
   let fileTransport = true, framesShown = 0;
   let frame: Frame | undefined, drawn: Frame | undefined, inFlight = false, ackTimer: Timer | undefined;
   let streamSize = "";
+  /** The device's identity and its frame art (device style); the stream's rotation; the latest frame's placement. */
+  let model: Model | undefined, skin: Skin | undefined, streamRotation: Rotation = 0, view: View | undefined;
+  /** The view key whose frame image the terminal shows, and the frame files written. */
+  let overlayShown = "", overlayFiles = 0;
   let touching: { u: number; v: number; pinch: boolean } | undefined;
   /** The step in progress, shown with an animated bar until the first frame; and the latest notice. */
   let step: string | undefined = `Connecting to ${title}…`, message = "";
@@ -145,6 +172,14 @@ export async function runDisplay(title: string, connect: Connect): Promise<void>
     const g = geometry!;
     return { width: g.cols * g.cellWidth, height: Math.max(1, g.rows - BAR_ROWS) * g.cellHeight };
   };
+  /** The margin around a framed or rounded screen. */
+  const inset = () => style === "raw" ? 0 : Math.round((style === "device" ? 6 : 10) * scale());
+  const room = () => {
+    const box = area(), margin = 2 * inset();
+    return { width: Math.max(1, box.width - margin), height: Math.max(1, box.height - margin) };
+  };
+  /** The cursor at the cell holding pane pixel (left, top). */
+  const cellAt = (left: number, top: number) => `${ESC}[${Math.floor(top / geometry!.cellHeight) + 1};${Math.floor(left / geometry!.cellWidth) + 1}H`;
   const ink = (): Rgb => foreground ?? [224, 224, 224];
   const color = (rgb: Rgb | undefined, layer: 38 | 48) => rgb ? `${ESC}[${layer};2;${rgb.join(";")}m` : "";
   const clip = (text: string, room: number) => text.length > room ? text.slice(0, Math.max(0, room - 1)) + "…" : text;
@@ -169,10 +204,10 @@ export async function runDisplay(title: string, connect: Connect): Promise<void>
   const layout = () => {
     const g = geometry!;
     const width = Math.ceil((box() + 4 * scale()) / g.cellWidth), gap = separatorWidth();
-    const center = Math.floor((g.cols - NAVIGATION.length * width) / 2) + 1;
+    const center = Math.floor((g.cols - navigation.length * width) / 2) + 1;
     const row = (acts: Act[], from: number) => acts.map((act, index) => ({ act, from: from + index * width, to: from + (index + 1) * width - 1 }));
     for (const level of [2, 1, 0]) {
-      const groups: Act[][] = [...level ? [HARDWARE] : [], NAVIGATION, ...level === 2 ? [ROTATION] : [], ["close"]];
+      const groups: Act[][] = [...level ? [HARDWARE] : [], [...navigation], ...level === 2 ? [ROTATION] : [], ["close"]];
       const before = level ? HARDWARE.length * width + gap : 0;
       let column = center - before;
       const placed: Slot[] = [], gaps: number[] = [];
@@ -324,8 +359,81 @@ export async function runDisplay(title: string, connect: Connect): Promise<void>
   const redraw = () => {
     out(`${ESC}_Ga=d,d=A,q=2${ESC}\\${ESC}[2J`);
     drawn = bar = undefined;
+    overlayShown = "";
     toolbar();
     progress();
+  };
+
+  // ── Device frame ───────────────────────────────────────────────────────────────
+  /**
+   * The frame for a display of natural size `natural`: the art when it fits, else a generic one
+   * with the corners (square when it reports none) and camera cutout the device reports, so the
+   * frame never hides what the device draws there.
+   */
+  const skinFor = (natural: Size): Skin => {
+    if (skin && matches(skin, natural)) return skin;
+    return model && matches({ display: model }, natural) ? stockSkin(model, model.cornerRadius ?? 0, model.cutout) : stockSkin(natural, model?.cornerRadius ?? 0);
+  };
+  /** The device's own shape, whenever it arrives: the view is laid out again around it. */
+  const setShape = (shape: Shape | undefined) => {
+    if (!model || !shape || (model.cornerRadius === shape.cornerRadius && !model.cutout === !shape.cutout)) return;
+    model = { ...model, ...shape };
+    view = undefined;
+    overlayShown = "";
+    if (drawn && !stopping) {
+      frame ??= drawn;
+      pump();
+    }
+  };
+  /** The frame size to ask of the device. */
+  const request = (): Size => {
+    if (style === "raw") return area();
+    const free = room();
+    if (style === "rounded" || !model) return free;
+    const turned = oriented(skinFor(model), streamRotation);
+    const s = Math.min(free.width / turned.width, free.height / turned.height);
+    return { width: Math.max(1, Math.floor(turned.display.width * s)), height: Math.max(1, Math.floor(turned.display.height * s)) };
+  };
+  /** Where `next` goes and what surrounds it; kept while its size, rotation and the pane stay the same. */
+  const layoutOf = (next: Frame): View => {
+    const box = area(), { width: fw, height: fh, rotation } = next;
+    const key = `${fw}x${fh}:${rotation}:${box.width}x${box.height}`;
+    if (view?.key === key) return view;
+    const left = Math.max(0, Math.floor((box.width - fw) / 2)), top = Math.max(0, Math.floor((box.height - fh) / 2));
+    if (style === "raw" || (style === "device" && (fw <= 2 || fh <= 2))) return { key, left, top, radius: 0 };
+    if (style === "rounded") {
+      const short = Math.min(fw, fh);
+      const radius = model?.cornerRadius ? Math.round(model.cornerRadius * short / Math.min(model.width, model.height)) : Math.round(0.05 * short);
+      return { key, left, top, radius };
+    }
+    const chosen = skinFor(rotation % 2 ? { width: fh, height: fw } : { width: fw, height: fh }), turned = oriented(chosen, rotation);
+    // The bezel overlaps the screen by a pixel on every side, hiding where the two images' edges round differently.
+    const sx = (fw - 2) / turned.display.width, sy = (fh - 2) / turned.display.height;
+    const width = Math.round(turned.width * sx), height = Math.round(turned.height * sy);
+    const hx = Math.round(turned.display.x * sx), hy = Math.round(turned.display.y * sy);
+    let x = Math.floor((box.width - width) / 2), y = Math.floor((box.height - height) / 2);
+    x += Math.max(0, -Math.min(x, x + hx - 1));
+    y += Math.max(0, -Math.min(y, y + hy - 1));
+    const data = renderSkin(chosen, rotation, { width, height }, { x: hx, y: hy, width: fw - 2, height: fh - 2 });
+    // The screen's corners match the frame's hole: the skin's own radius, else (art that does not
+    // name one, as Xcode's chrome) the radius the device reports.
+    const corner = chosen.cornerRadius ? chosen.cornerRadius * sx : model?.cornerRadius ? model.cornerRadius * Math.min(fw - 2, fh - 2) / Math.min(model.width, model.height) : 0;
+    const radius = corner ? Math.round(corner) + 1 : 0;
+    return { key, left: x + hx - 1, top: y + hy - 1, radius, overlay: { x, y, width, height, data } };
+  };
+  /** Draws the device frame above the screen. */
+  const sendOverlay = (overlay: Rect & { data: Buffer }) => {
+    const g = geometry!;
+    const control = `a=T,f=32,s=${overlay.width},v=${overlay.height},i=${SKIN_ID},p=1,C=1,z=1,q=2,X=${overlay.x % g.cellWidth},Y=${overlay.y % g.cellHeight}`;
+    let command: string;
+    if (fileTransport) {
+      // The terminal reads the file after this returns: the one before stays, older ones go.
+      const file = path.join(directory, `skin-${++overlayFiles}.rgba`);
+      writeFileSync(file, overlay.data);
+      command = `${ESC}_G${control},t=f;${Buffer.from(file).toString("base64")}${ESC}\\`;
+      rmSync(path.join(directory, `skin-${overlayFiles - 2}.rgba`), { force: true });
+    } else command = graphics(control, overlay.data);
+    out(`${ESC}7${cellAt(overlay.x, overlay.y)}${command}${ESC}8`);
   };
 
   // ── Frames ─────────────────────────────────────────────────────────────────────
@@ -333,22 +441,26 @@ export async function runDisplay(title: string, connect: Connect): Promise<void>
     if (inFlight || !frame || !geometry || stopping) return;
     const next = frame;
     frame = undefined;
-    const g = geometry, box = area();
-    const left = Math.max(0, Math.floor((box.width - next.width) / 2)), top = Math.max(0, Math.floor((box.height - next.height) / 2));
-    const place = `a=T,f=24,s=${next.width},v=${next.height},i=${FRAME_ID},p=1,C=1,X=${left % g.cellWidth},Y=${top % g.cellHeight}`;
+    const g = geometry, shown = view = layoutOf(next), { left, top } = shown;
+    const pixels = shown.radius > 0 ? roundCorners(next, shown.radius) : next.data;
+    const place = `a=T,f=${shown.radius > 0 ? 32 : 24},s=${next.width},v=${next.height},i=${FRAME_ID},p=1,C=1,X=${left % g.cellWidth},Y=${top % g.cellHeight}`;
     let command: string;
     if (fileTransport) {
-      writeFileSync(framePath, next.data);
+      writeFileSync(framePath, pixels);
       command = `${ESC}_G${place},t=f;${Buffer.from(framePath).toString("base64")}${ESC}\\`;
-    } else command = graphics(place, next.data);
+    } else command = graphics(place, pixels);
     const first = !drawn;
     if (first) {
       clearProgress();
       step = undefined;
       if (message === SCREEN_OFF) message = "";
     }
-    out(`${ESC}7${ESC}[${Math.floor(top / g.cellHeight) + 1};${Math.floor(left / g.cellWidth) + 1}H${command}${ESC}8`);
+    out(`${ESC}7${cellAt(left, top)}${command}${ESC}8`);
     drawn = next;
+    if (shown.overlay && (first || overlayShown !== shown.key)) {
+      sendOverlay(shown.overlay);
+      overlayShown = shown.key;
+    }
     if (first) drawNote();
     inFlight = true;
     // The terminal acknowledges each transmission; a silent one must not freeze the view.
@@ -366,14 +478,14 @@ export async function runDisplay(title: string, connect: Connect): Promise<void>
     } else status(`Terminal rejected a frame: ${detail}`);
     pump();
   };
-  // Streams frames at the current box size; false when that size already streams.
+  // Streams frames at the size `request` gives; false when that size already streams.
   const subscribe = () => {
     if (!geometry || stopping || !device) return false;
-    const box = area();
-    const size = `${box.width}x${box.height}`;
+    const wanted = request();
+    const size = `${wanted.width}x${wanted.height}`;
     if (size === streamSize) return false;
     streamSize = size;
-    device.stream(box.width, box.height, next => {
+    device.stream(wanted.width, wanted.height, next => {
       if (stopping) return;
       if (!next) {
         frame = undefined;
@@ -381,6 +493,11 @@ export async function runDisplay(title: string, connect: Connect): Promise<void>
         setStep(undefined);
         status(SCREEN_OFF);
         return;
+      }
+      // A turned device fits a differently shaped frame: ask for that size; this frame still shows.
+      if (next.rotation !== streamRotation) {
+        streamRotation = next.rotation;
+        subscribe();
       }
       frame = next;
       pump();
@@ -391,10 +508,8 @@ export async function runDisplay(title: string, connect: Connect): Promise<void>
   // ── Input ──────────────────────────────────────────────────────────────────────
   /** A pane pixel as a fraction of the drawn frame; outside it undefined unless `clamp` (a drag that left it). */
   const framePoint = (px: number, py: number, clamp = false) => {
-    if (!drawn || !geometry) return undefined;
-    const box = area();
-    const left = Math.max(0, Math.floor((box.width - drawn.width) / 2)), top = Math.max(0, Math.floor((box.height - drawn.height) / 2));
-    const u = (px - left) / drawn.width, v = (py - top) / drawn.height;
+    if (!drawn || !view) return undefined;
+    const u = (px - view.left) / drawn.width, v = (py - view.top) / drawn.height;
     if (!clamp && (u < 0 || v < 0 || u >= 1 || v >= 1)) return undefined;
     return { u: Math.min(1, Math.max(0, u)), v: Math.min(1, Math.max(0, v)) };
   };
@@ -626,6 +741,19 @@ export async function runDisplay(title: string, connect: Connect): Promise<void>
       device = connected;
       out(`${ESC}]2;${device.label}\x07`);
       await device.open({ status: text => { if (!stopping) status(text); }, stop });
+      model = device.model();
+      if (style !== "raw") {
+        // The device is shaped after its art resolves, since it must match the art it is drawn
+        // in. Both go on past the wait: the shape redraws the view when it arrives, a download
+        // fills the cache for the next view.
+        const deadline = Promise.race([Bun.sleep(3000), finished]).then(() => undefined);
+        const art = style === "device" ? frameArt(device, model) : Promise.resolve(undefined);
+        const current = device;
+        const shape = art.then(found => current.shape(found?.measured)).catch(() => undefined);
+        void shape.then(setShape);
+        if (style === "device") setStep("Loading the device frame…");
+        [skin] = await Promise.all([Promise.race([art, deadline]), Promise.race([shape, deadline])]);
+      }
       setStep("Waiting for the screen…");
       subscribe();
       failure = await finished;
@@ -643,6 +771,7 @@ export async function runDisplay(title: string, connect: Connect): Promise<void>
         if (!again) continue;
         device = again;
         await device.open({ status: text => { if (!stopping) status(text); }, stop });
+        model = { ...device.model(), cornerRadius: model?.cornerRadius, cutout: model?.cutout };
         status("");
         subscribe();
         failure = await finished;

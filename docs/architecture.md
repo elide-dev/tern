@@ -213,6 +213,53 @@ it reports a rounded cell size but lays images out in its real cells. Keys go to
 as whole presses with their modifiers, so no terminal release report is needed and no key
 stays down.
 
+`display --frame device|rounded|raw` (the plugin passes the `android:frame` value from
+`tern.kv`) chooses how the screen is drawn. Each `Device` reports a `Model` after `open`:
+its natural display size, the AVD's `hw.device.name` and skin directories (from
+`hardware-qemu.ini` and `config.ini`), or a phone's `ro.product.device` and
+`ro.product.model`; every frame carries its rotation in counterclockwise quarter turns.
+Outside `raw` style the view also calls `Device.shape()`: an emulator waits for boot, turns
+on the image's `com.android.{internal,systemui}.emulation.<profile>` overlays (turning off
+another profile's) when the image has them, as the emulator does for a skin shown in its own
+window, so the device lays out around the frame's corners and cutout; both device kinds then
+report the `RoundedCorner` radius and the cutout (`CutoutPathParserInfo`: Android's cutout
+specification, an SVG path with `@left`/`@right`/`@dp`/`@bottom` markers, flattened by
+`parseCutout`) from `dumpsys display`. Generic frames use that radius (square without one)
+and paint the cutout black over the screen, so they show the phone's real screen shape and
+never hide what the device draws in its corners; a shape that
+arrives after the first frames lays the view out again. In `device` style the art resolves
+first and `Device.shape(frame)` gets the shape its display mask leaves visible
+(`measureMask`: the corner radius from where the corner art crosses each diagonal, camera
+blobs as the solid islands of the top tenth). `shapeMismatch` compares it with the reported
+shape: radii by presence only (Google's own skin and overlay pairs differ by up to 40 %), a
+cutout by whether it covers each blob's centre. Only on a cutout mismatch the emulator
+fabricates framework overlays as root (`su 0 cmd overlay fabricate`, named
+`tern_<profile>_cutout`, `…_cutout_rect`, `…_cutout_fill`, reused once they exist) with
+`cutoutSpec`'s ellipse for `config_mainBuiltInDisplayCutout`, its rectangle approximation and
+`config_fillMainBuiltInDisplayCutout`, turning off any generic
+`com.android.internal.display.cutout.emulation.*`. `fabricate` takes strings and integer
+types only (`dataType` 16–31), so a dimension such as `rounded_corner_radius` cannot be
+added; what the device still does not report, or an image without root, becomes a notice in
+the pane. In `device` style `android/skin.ts`
+resolves the art once; the art and the corners are awaited for at most 3 s together
+(a slower download carries on and fills the cache): a matching local skin directory first,
+else AOSP's device art: `android/frames.json` (written by `scripts/import-frames.ts` from
+Android Studio's `device-art-resources` at one commit, with the codenames and model names of
+`android/frame-devices.json`) maps a profile id, codename or model name to its frame's
+postures; the first whose display has the model's shape is downloaded file by file from
+gitiles at that commit (`?format=TEXT`, base64), verified against the index's SHA-256 and
+cached under the user cache directory by hash.
+`android/layout.ts` parses the emulator's skin `layout` format for both. Skins are decoded
+with `Bun.Image` to PNG and inflated here; opaque screen areas of old skins are cleared and
+the display mask (camera cutout) composited in. The view asks the device for a stream sized
+to the frame's display in the current rotation, then draws the frame as a second image
+(`i=2`, `z=1`) over the screen, its hole one pixel inside the screen's edge so the two never
+show a seam; it is rendered (rotated, box-filtered) only when the frame size, rotation or
+pane changes. Skins with a display corner radius, `rounded` style and generic frames send
+the screen as RGBA with antialiased corners; art that names no radius (Xcode's chrome) rounds
+the screen to the radius the device reports. Touch mapping uses the screen's position alone,
+so the bezel takes no touches.
+
 The bottom three rows are a toolbar. Back, Home and Recent apps sit in the pane's center,
 Power and the volume keys left of them, then rotation and Close right, groups set off by
 separators; notices take the middle row left of the bar. Behind the buttons lies one panel
@@ -307,6 +354,53 @@ runs `list` and, if that AVD still runs, offers to stop it. No plugin code close
 panes. The manager uses quiet icon-only `ui.button`s with tooltips; below the list one line
 counts virtual devices (and running ones) and connected physical devices, or says how a phone
 appears. Other text shows only for warnings and errors.
+
+## iOS simulators
+
+`plugin/lib/ios.luau` adds an iOS section to the device manager canvas `android.luau` owns
+(`M.install` hands it the manager's `button`, `device_row`, `render`, `alive`, `show`,
+`entries`, `frame_style` and `local_host`), its five palette commands, and the stop offer when a
+simulator pane closes. Its `list` runs beside the Android one, so a missing Android SDK leaves
+it working. Display panes go through `android.luau`'s `show` with `{ ios, udid, name, start }`,
+recorded under `ios:<UDID>` and matched by the title `NAME · <8 UDID digits>`.
+
+`ios/main.ts` (`dist/elide-tern-ios`) wraps `xcrun simctl` (`ios/simctl.ts`): list, runtimes,
+create, boot with `bootstatus -b`, shutdown, delete, the device type's framebuffer-mask PDF
+from its `profile.plist`, and Xcode 27's Device Hub check and repair (`notifyutil` on
+`com.apple.coredevice.dtuhidd.active`, then a `backboardd` kickstart). `display` runs
+`android/display.ts` with `SimulatorDevice` (`ios/simulator.ts`) and the navigation buttons
+Home and App Switcher; the view takes its navigation buttons from the caller.
+
+`list` also reads paired iPhones and iPads from `xcrun devicectl list devices --json-output`
+(`ios/devicectl.ts`; the JSON goes to a temporary file only): platform `iOS`, `connected` when the
+tunnel is up or a transport (USB, network) is present and the tunnel is not `unavailable`,
+`disconnected` otherwise, `unpaired` before the device trusts this Mac. A failing `devicectl` (Xcode
+before 15) becomes a warning; the simulators stay listed. The manager shows these rows without
+actions: Elide runs iOS apps on simulators only.
+
+`SimulatorDevice` drives `dist/elide-tern-ios-screen` (`ios/screen/*.swift`, compiled by
+`scripts/build-ios.ts` with `swiftc`, no package manifest). The helper loads CoreSimulator and
+SimulatorKit at run time, takes the largest framebuffer IOSurface, scales and turns it with
+CoreImage and writes RGB888 frames (`u32le length`, `u8 kind`: 1 hello JSON, 2 frame, 3 notice)
+on stdout, at most 60 per second and only when the surface's seed changed or a command forces
+one. Commands arrive as JSON lines: `stream`, `mask`, `touch` (one finger through the IOHID
+digitizer path, two through the Indigo mouse path), `key` (HID page 7 with modifiers), `button`
+(Home and Lock as legacy buttons, volume as consumer-page HID), `rotate` (a PurpleEvent
+orientation message) and `close`. Indigo calls run on the main thread. The mask PDF yields the
+corner radius and the sensor housing (flood fill from the corners), discarded when implausible.
+Wheel notches become one paced drag in `SimulatorDevice`, and Ctrl maps to Command.
+
+In `device` style a simulator's frame is its own (`Device.skin`, which `frameArt` in
+`android/display.ts` prefers over `resolveSkin`): `ios/chrome.ts` reads the device type's
+`profile.plist` (`chromeIdentifier`, `mainScreenWidth`/`Height`/`Scale`, `framebufferMask`),
+finds the `/Library/Developer/DeviceKit/Chrome/*.devicechrome` whose `chrome.json` has that
+identifier, and runs the helper's `--chrome` mode (`ios/screen/Chrome.swift`). It draws the
+corner, edge (stretched, clipped to their page boxes) and bottom-centre button slices at the
+screen's scale around a screen of `mainScreen` pixels plus `images.sizing`, then cuts the screen
+out where the framebuffer mask shows it (the slices are opaque underneath, since Simulator draws
+the screen over them) and writes straight-alpha RGBA plus a JSON layout. Renders are cached
+under `device-frames/ios/<identifier>-<w>x<h>@<scale>.{rgba,json}`; a render whose art does not
+fill its layout is not kept.
 
 ## Window integration points
 
