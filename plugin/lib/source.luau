@@ -251,6 +251,32 @@ function M.restore_plan(draft, base, disk_digest)
   return base == disk_digest and "apply" or "conflict"
 end
 
+-- What the editor block tells Tern it is doing (`cx:status`): `{ state, msg, kind? }`, or nil for
+-- nothing. Tern shows it on the tab and in its inbox, and asks before closing the pane while the
+-- state is "working" or "blocked", so everything a closed pane would lose comes before `outcome`
+-- (how the last run this editor started ended). `facts`: `name` (the file's), `confirm` (the
+-- question the block asks, if any), `debug` (the debug target's state when this editor's
+-- attachment controls it), `stop` (the line it paused at in this file), `own` (this editor
+-- launched the target), `coverage` (a coverage run it started is running), `dirty`, `outcome`.
+function M.block_status(facts)
+  if facts.confirm then
+    return { state = "blocked", kind = "question", msg = facts.confirm }
+  end
+  if facts.debug == "stopped" and facts.stop then
+    return { state = "blocked", kind = "question", msg = "Paused at " .. facts.name .. ":" .. facts.stop }
+  end
+  if facts.own and (facts.debug == nil or facts.debug == "starting" or facts.debug == "running") then
+    return { state = "working", msg = "Debugging " .. facts.name }
+  end
+  if facts.coverage then
+    return { state = "working", msg = "Running tests with coverage" }
+  end
+  if facts.dirty then
+    return { state = "working", msg = "Unsaved changes in " .. facts.name }
+  end
+  return facts.outcome
+end
+
 -- Current line -> line of `base` (the text a measurement was taken on), through their common leading
 -- and trailing lines; lines in the changed middle map to false (no mark until the next measurement).
 function M.line_map(base, current)

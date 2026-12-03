@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use std::{
   collections::HashMap,
   fs::{self, File, OpenOptions},
-  io::{self, Read, Write},
+  io::{self, BufRead, BufReader, Read, Write},
   os::unix::{
     fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     net::{UnixListener, UnixStream},
@@ -20,7 +20,7 @@ use std::{
   process::{Command, Stdio},
   sync::{
     Arc, Mutex,
-    atomic::{AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
   },
   thread,
   time::{Duration, Instant},
@@ -32,7 +32,9 @@ static INFERRED: std::sync::LazyLock<Mutex<coverage::Inferred>> =
 
 /// The request schema (`protocol.rs`, docs/protocol.md). Bump it with any change a plugin
 /// relies on; the plugin refuses a broker that answers another.
-const PROTOCOL: u32 = 1;
+const PROTOCOL: u32 = 2;
+/// The shortest pause between a watch's requests.
+const WATCH_FLOOR: Duration = Duration::from_millis(50);
 const DEADLINE: Duration = Duration::from_secs(10);
 const IDLE: Duration = Duration::from_secs(120);
 const MAX_SESSIONS: usize = 8;
@@ -59,8 +61,19 @@ fn run() -> Result<(), String> {
     println!("{PROTOCOL}");
     return Ok(());
   }
+  if args.len() == 3 && args[0] == "watch" {
+    let interval = args[2]
+      .to_str()
+      .and_then(|text| text.parse().ok())
+      .map(Duration::from_millis)
+      .ok_or("The watch interval is a number of milliseconds")?;
+    return watch(&private_dir(Path::new(&args[1]))?, interval.max(WATCH_FLOOR));
+  }
   if args.len() != 2 {
-    return Err("Usage: elide-tern-broker <request|serve|socket|project-root> <state-directory>, or protocol".into());
+    return Err(
+      "Usage: elide-tern-broker <request|serve|socket|project-root> <state-directory>, watch <state-directory> <interval-ms>, or protocol"
+        .into(),
+    );
   }
   let path = Path::new(&args[1]);
   match args[0].to_str() {
@@ -80,24 +93,84 @@ fn run() -> Result<(), String> {
         .take((MAX_REQUEST + 1) as u64)
         .read_to_end(&mut input)
         .map_err(err)?;
-      if input.len() > MAX_REQUEST {
-        return Err("Request too large".into());
-      }
-      serde_json::from_slice::<Request>(&input).map_err(err)?;
-      let state = private_dir(path)?;
-      let mut stream = connect(&state)?;
-      stream.set_read_timeout(Some(Duration::from_secs(15))).map_err(err)?;
-      stream.set_write_timeout(Some(Duration::from_secs(2))).map_err(err)?;
-      write_frame(&mut stream, &input).map_err(err)?;
-      let response = read_frame(&mut stream, MAX_RESPONSE)
-        .map_err(err)?
-        .ok_or("Broker disconnected")?;
+      checked(&input)?;
+      let response = exchange(&private_dir(path)?, &input)?;
       io::stdout().write_all(&response).map_err(err)?;
       println!();
       Ok(())
     }
     _ => Err("Unknown command".into()),
   }
+}
+
+/// Refuses input that is too large or not a request, before a broker is started or connected to.
+fn checked(input: &[u8]) -> Result<(), String> {
+  if input.len() > MAX_REQUEST {
+    return Err("Request too large".into());
+  }
+  serde_json::from_slice::<Request>(input).map(drop).map_err(err)
+}
+
+/// Sends the request `input` to the broker of `state`, starting one when none runs, and returns
+/// its response envelope.
+fn exchange(state: &Path, input: &[u8]) -> Result<Vec<u8>, String> {
+  let mut stream = connect(state)?;
+  stream.set_read_timeout(Some(Duration::from_secs(15))).map_err(err)?;
+  stream.set_write_timeout(Some(Duration::from_secs(2))).map_err(err)?;
+  write_frame(&mut stream, input).map_err(err)?;
+  read_frame(&mut stream, MAX_RESPONSE)
+    .map_err(err)?
+    .ok_or_else(|| "Broker disconnected".into())
+}
+
+/// Follows one request for a client that wants its answer whenever it changes: reads the request
+/// (one line) from stdin, then asks the broker every `interval` and prints each response envelope
+/// that differs from the last one printed, one per line. A request that got no response prints
+/// `{"ok":false,"error":…,"transport":true}`. Ends when stdin closes or nobody reads its output.
+fn watch(state: &Path, interval: Duration) -> Result<(), String> {
+  let mut stdin = BufReader::new(io::stdin());
+  let mut input = Vec::new();
+  (&mut stdin)
+    .take((MAX_REQUEST + 2) as u64)
+    .read_until(b'\n', &mut input)
+    .map_err(err)?;
+  if input.last() == Some(&b'\n') {
+    input.pop();
+  }
+  checked(&input)?;
+  let closed = Arc::new(AtomicBool::new(false));
+  thread::spawn({
+    let closed = closed.clone();
+    move || {
+      // The client holds stdin open for as long as it listens; nothing more is read as a request.
+      let _ = io::copy(&mut stdin, &mut io::sink());
+      closed.store(true, Ordering::SeqCst);
+    }
+  });
+  let mut out = io::stdout().lock();
+  let mut last: Option<Vec<u8>> = None;
+  while !closed.load(Ordering::SeqCst) {
+    let response = exchange(state, &input).unwrap_or_else(|error| {
+      json!({"ok": false, "error": error, "transport": true})
+        .to_string()
+        .into_bytes()
+    });
+    if last.as_ref() != Some(&response) {
+      let written = out
+        .write_all(&response)
+        .and_then(|()| out.write_all(b"\n"))
+        .and_then(|()| out.flush());
+      if written.is_err() {
+        break;
+      }
+      last = Some(response);
+    }
+    let next = Instant::now() + interval;
+    while Instant::now() < next && !closed.load(Ordering::SeqCst) {
+      thread::sleep(Duration::from_millis(10));
+    }
+  }
+  Ok(())
 }
 
 fn err(e: impl std::fmt::Display) -> String {

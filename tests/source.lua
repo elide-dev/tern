@@ -89,6 +89,37 @@ check("draft over its base", source.restore_plan("edited", base, base), "apply")
 check("draft over newer disk", source.restore_plan("edited", base, source.digest("disk v2")), "conflict")
 check("draft without a base", source.restore_plan("edited", nil, base), "conflict")
 
+-- What the editor tells Tern: whatever a closed pane would lose outranks how the last run ended.
+local function said(facts)
+  facts.name = "a.js"
+  local status = source.block_status(facts)
+  return status and (status.state .. ":" .. tostring(status.kind) .. ":" .. status.msg) or "nothing"
+end
+local ended = { state = "done", msg = "Tests with coverage finished" }
+check("status clean", said({}), "nothing")
+check("status outcome", said({ outcome = ended }), "done:nil:Tests with coverage finished")
+check("status unsaved over outcome", said({ dirty = true, outcome = ended }), "working:nil:Unsaved changes in a.js")
+check("status coverage run", said({ coverage = true, dirty = true }), "working:nil:Running tests with coverage")
+check("status launching", said({ own = true }), "working:nil:Debugging a.js")
+check(
+  "status own target running",
+  said({ own = true, debug = "running", coverage = true }),
+  "working:nil:Debugging a.js"
+)
+check("status another editor's target", said({ debug = "running" }), "nothing")
+check(
+  "status own target exited",
+  said({ own = true, debug = "exited", outcome = ended }),
+  "done:nil:Tests with coverage finished"
+)
+check("status paused here", said({ debug = "stopped", stop = 12, own = true }), "blocked:question:Paused at a.js:12")
+check("status paused elsewhere", said({ debug = "stopped", dirty = true }), "working:nil:Unsaved changes in a.js")
+check(
+  "status question first",
+  said({ confirm = "a.js changed on disk", debug = "stopped", stop = 3 }),
+  "blocked:question:a.js changed on disk"
+)
+
 -- Coverage measured on the disk text maps onto a dirty buffer through the common prefix and suffix.
 local map = source.line_map({ "a", "b", "c", "d" }, { "a", "new", "b", "c", "d" })
 check("line map prefix", map[1], 1)

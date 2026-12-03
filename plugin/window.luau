@@ -1092,9 +1092,35 @@ tern.command({
 })
 tern.chrome.status(project.status)
 tern.chrome.tab_title(project.tab_title)
-if tern.chrome.program_icon then
-  tern.chrome.program_icon("elide", "bolt")
-end
+tern.chrome.program_icon("elide", "bolt")
+-- Offered to the widget bar (palette › Edit widgets…) as `elide/project`.
+tern.chrome.widget("project", {
+  name = "Elide project",
+  description = "The focused pane's Elide project, how its last build, test, run or install ended, and what to start next",
+  icon = "bolt",
+  render = project.widget,
+})
+-- A button of the project widget's card: its id is the project action to run.
+tern.on("widget_action", function(ev, cx)
+  if ev.widget ~= "project" then
+    return false
+  end
+  detect(cx, function(context, current)
+    local act = ev.act
+    if not context then
+      current:toast("info", "Open a local project directory first.")
+    elseif act == "workspace" then
+      workspace.open(context, current)
+    elseif act == "menu" then
+      project_menu(context, current)
+    elseif act == "test" then
+      launch_job(current, "test", context.root, context.root)
+    elseif act == "build" or act == "run" or act == "install" or act == "toolchain" then
+      project_action(current, context, act)
+    end
+  end)
+  return true
+end)
 
 -- No process starts here: window event handlers share a 50 ms budget.
 -- Report runs (`run-*` under the project's `.dev/reports/<kind>/tern`) present when an
