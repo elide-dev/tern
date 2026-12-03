@@ -60,6 +60,9 @@ end
 
 -- Removes CSI sequences and OSC strings (terminated by BEL or ST).
 function M.plain(line)
+  if not string.find(line, "\27", 1, true) then
+    return line
+  end
   line = string.gsub(line, "\27%][^\7\27]*\7", "")
   line = string.gsub(line, "\27%][^\27]*\27\\", "")
   line = string.gsub(line, "\27%[[\48-\63]*[\32-\47]*[\64-\126]", "")
@@ -77,8 +80,7 @@ end
 
 -- javac's trailing `3 errors` / `1 warning`, and kotlinc's `0 errors, 2 warnings.`
 function M.summary(line)
-  line = string.gsub(trim(line), "%.+$", "")
-  local count, word = string.match(line, "^(%d+)%s+([%a,]+)")
+  local count, word = string.match(line, "^%s*(%d+)%s+([%a,]+)")
   if not count then
     return false
   end
