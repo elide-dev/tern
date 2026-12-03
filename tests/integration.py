@@ -1,7 +1,9 @@
 """Window integration points in an isolated desktop window: the build and tap lenses, elide:// links,
 project chrome and command_finished. Usage: python3 tests/integration.py --runtime /path/to/elide"""
-import argparse, json, os, re, shlex, shutil, subprocess, sys, tempfile, time, uuid
+import argparse, json, os, shlex, shutil, subprocess, sys, tempfile, time, uuid
 from pathlib import Path
+from urllib.parse import urlencode
+from inspect_tasks import inspect_tasks
 from tern_config import config_dir, daemon_command
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -227,45 +229,40 @@ with tempfile.TemporaryDirectory(prefix='w3-', dir='/tmp') as temporary:
                          if line.startswith(runtime + ' --ignore-version help elide://help?topic=getting-started')), None)
         check('help pane runs elide help', pane and wait(help_process, 30), pane)
         # elide://build opens the task's Build page beside the link's pane; an option as target is refused.
-        listing = subprocess.run([runtime, 'build', '--inspect'], cwd=build, capture_output=True, text=True, timeout=120,
-                                 env={**os.environ, 'NO_COLOR': '1', 'LANG': 'en_US.UTF-8'}).stdout
-        names, listed = [], False
-        for line in listing.splitlines():
-            if re.match(r'^\d+ tasks? available:$', line):
-                listed = True
-            elif listed and line and not line.startswith(' '):
-                break
-            elif listed and (found := re.match(r'^  (\S+)', line)):
-                names.append(found.group(1))
-        check('build fixture lists tasks', names, listing)
+        tasks = inspect_tasks(runtime, build)
+        check('build fixture lists tasks', tasks)
         check('option as build target rejected', toast_after('elide://build?root=' + str(build) + '&target=-x', 'malformed'), tree('.toast'))
-        if names:
-            ctl('open-url', 'elide://build?root=' + str(build) + '&target=' + names[0])
+        if tasks:
+            task = next((task for task in tasks if task.label != task.key), tasks[0])
+
+            def build_processes():
+                rows = subprocess.check_output(['ps', '-axo', 'pid=,args='], text=True).splitlines()
+                processes = (row.split(None, 1) for row in rows)
+                return {pid for pid, command in processes if command.startswith(runtime + ' --ignore-version build ')
+                        and command.endswith(' ' + task.key)}
+
+            before = build_processes()
+            ctl('open-url', 'elide://build?' + urlencode({'root': str(build), 'target': task.key}))
             # A root this window has not detected asks first, as for tests and debug.
             if wait(lambda: 'buildp' in tree('#pick'), 10):
                 ctl('key', 'Enter')
-            def build_process():
-                listing = subprocess.run(['ps', '-axo', 'args'], capture_output=True, text=True).stdout
-                return next((line for line in listing.splitlines()
-                             if line.startswith(runtime + ' --ignore-version build') and line.endswith(' ' + names[0])), None)
-            check("build link opens the task's page", wait(build_process, 30), names[0])
+            check("build link opens the task's page", wait(lambda: build_processes() - before, 30), task.key)
             # The inline task list's play button: a click hands its elide://build link to the
             # plugin's route, which opens the task's page. Needs the dev host (`make building`).
             host = ROOT / 'dist/elide-tern-build'
             if host.exists():
-                def build_processes():
-                    listing = subprocess.run(['ps', '-axo', 'args'], capture_output=True, text=True).stdout
-                    return sum(line.startswith(runtime + ' --ignore-version build') and line.endswith(' ' + names[0])
-                               for line in listing.splitlines())
                 before = build_processes()
                 command = shlex.join(['/bin/sh', '-c', shlex.join([str(host), runtime, '--inspect']) + '; sleep 600'])
                 lua('cx.layout:new_tab({ cwd = ' + json.dumps(str(build)) + ', command = ' + json.dumps('exec ' + command) + ' })')
-                listed = wait(lambda: ctl('tree', '[data-role="inspect-run"]').get('nodes'), 120)
-                check('inline task list shows play buttons', listed, tree('.sf-main'))
-                ctl('click', '[data-role="inspect-run"]')
+                title = json.dumps('Build ' + task.label, ensure_ascii=False)
+                play = f'[data-role="inspect-run"][title={title}]'
+                listed = wait(lambda: ctl('tree', play).get('nodes'), 120)
+                check('inline task list shows the labeled play button', listed, task.label)
+                ctl('click', play)
                 if wait(lambda: 'buildp' in tree('#pick'), 10):
                     ctl('key', 'Enter')
-                check('inline play button opens the task\'s page', wait(lambda: build_processes() > before, 30), before)
+                check('inline play launches the key for its label', wait(lambda: build_processes() - before, 30),
+                      (task.label, task.key))
         # elide://toolchain opens the project's Toolchains page beside the link's pane; an option as tool is refused.
         check('option as toolchain tool rejected', toast_after('elide://toolchain?root=' + str(build) + '&tool=-x', 'malformed'), tree('.toast'))
         ctl('open-url', 'elide://toolchain?root=' + str(build))

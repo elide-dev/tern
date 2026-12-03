@@ -3,7 +3,6 @@ counts, source links, the bounded report, layout stability, the task timeline an
 reasons, the full page and the inline block."""
 import argparse
 import json
-import os
 import re
 import shlex
 import shutil
@@ -12,6 +11,7 @@ import tempfile
 import time
 import urllib.parse
 from pathlib import Path
+from inspect_tasks import inspect_tasks
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--runtime', required=True)
@@ -186,26 +186,16 @@ with tempfile.TemporaryDirectory(prefix='build-') as temporary:
             ctl('shot', 'build-incremental-light')
             ctl('key', 'q')
             wait(lambda: not host_running())
-            # The task list: its names as the engine prints them, then the page and the inline block.
-            listing = subprocess.run([runtime, 'build', '--inspect'], cwd=project, capture_output=True, text=True, timeout=120,
-                                     env={**os.environ, 'NO_COLOR': '1', 'LANG': 'en_US.UTF-8'}).stdout
-            names, optioned, listed = [], None, False
-            for line in listing.splitlines():
-                if re.match(r'^\d+ tasks? available:$', line):
-                    listed = True
-                elif listed and line and not line.startswith(' '):
-                    break
-                elif listed and (found := re.match(r'^  (\S+)', line)):
-                    names.append(found.group(1))
-                elif listed and line.startswith('    -') and optioned is None:
-                    optioned = len(names) - 1
-            assert names, listing
+            # The task list shows labels but dispatches by key, both on the page and inline.
+            tasks = inspect_tasks(runtime, project)
+            labels = [task.label for task in tasks]
+            selected = next((task for task in tasks if task.label != task.key), tasks[0])
             run('--inspect', '--surface=screen')
             wait(lambda: nodes('[data-role="inspect-task"]'))
             assert 'Build tasks' in tree('[data-role="inspect-heading"]'), tree()
-            listed_names = tree('[data-role="inspect-task-name"]')
-            assert all(name in listed_names for name in names), (names, listed_names)
-            assert len(nodes('[data-role="inspect-run"]')) == len(names), tree('[data-role="inspect-project"] *')
+            listed_names = [node.get('text') for node in nodes('[data-role="inspect-task-name"]')]
+            assert listed_names == labels, (labels, listed_names)
+            assert len(nodes('[data-role="inspect-run"]')) == len(tasks), tree('[data-role="inspect-project"] *')
             assert 'elide://build' not in tree('[data-role="inspect-project"] *'), 'the page runs tasks in place, it links none'
             assert 'quit' in tree('[data-role="inspect-keys"]')
             assert not nodes('[data-role="inspect-option-table"]'), 'options start folded'
@@ -215,15 +205,16 @@ with tempfile.TemporaryDirectory(prefix='build-') as temporary:
             ctl('shot', 'inspect-screen-dark')
             ctl('appearance', 'light')
             # A task's head opens its options.
-            assert optioned is not None, listing
+            optioned = next(i for i, task in enumerate(tasks) if task.has_options)
             ctl('click', f'[data-role="inspect-task"]:nth-of-type({optioned + 1}) [data-role="inspect-task-name"]')
             wait(lambda: nodes('[data-role="inspect-option-table"]'))
             ctl('shot', 'inspect-screen-open-light')
-            # Run builds the first task on the Build page; q goes back to the list, q again quits.
-            ctl('click', '[data-role="inspect-run"]')
+            # Run opens the labeled task on the Build page; q goes back to the list, q again quits.
+            title = json.dumps('Build ' + selected.label, ensure_ascii=False)
+            ctl('click', f'[data-role="inspect-run"][title={title}]')
             # Tasks shows once the build ended; an older inline block in scrollback may also say Failed.
             wait(lambda: nodes('[data-role="build-back"]') and (status('Succeeded') or status('Failed')))
-            assert names[0] in tree('[data-role="build-project"]'), tree('[data-role="build-heading"]')
+            assert selected.label in tree('[data-role="build-project"]'), tree('[data-role="build-heading"]')
             ctl('key', 'q')
             wait(lambda: nodes('[data-role="inspect-task"]') and not nodes('[data-role="build-back"]'))
             ctl('key', 'q')
@@ -234,7 +225,7 @@ with tempfile.TemporaryDirectory(prefix='build-') as temporary:
             wait(lambda: nodes('[data-role="inspect-task"]'))
             wait(lambda: not host_running())
             buttons = nodes('[data-role="inspect-run"]')
-            assert [button.get('title') for button in buttons] == ['Build ' + name for name in names], buttons
+            assert [button.get('title') for button in buttons] == ['Build ' + label for label in labels], buttons
             assert nodes('.sf-main'), 'the inline list left scrollback'
             assert not nodes('.sf-dock'), 'inline has no dock'
             ctl('appearance', 'light')
