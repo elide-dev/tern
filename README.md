@@ -539,9 +539,11 @@ window.
 An `elide run` typed or scripted in an Android project gets its device pane too: every new shell
 names the plugin's helper in `ELIDE_ANDROID_EMULATOR_LAUNCHER`, so any Elide command there that
 boots an emulator (a typed run, a wrapper script, `elide build android-emulator`) starts it without
-a window, and the helper tells the plugin which pane asked; that device's pane opens beside it and
-takes focus once the emulator shows a display. Shells opened before the plugin loaded keep Elide's
-own emulator window, and an emulator already running when the command starts gets no new pane.
+a window, and names a directory in `ELIDE_ANDROID_EMULATOR_ANNOUNCE` where Elide tells the plugin
+which device it settled on, an emulator booted or already running or a connected phone, and which
+pane asked; that device's pane opens beside it and takes focus once the emulator shows a display or
+the phone's screen is mirrored. Shells opened before the plugin loaded keep Elide's own emulator
+window.
 Run `make test-android-run RUNTIME=/path/to/elide
 ANDROID_PROJECT=/path/to/android-project` for this in an isolated window (a Tern window, not
 `tern serve`, whose shells run no `spawn` hook).

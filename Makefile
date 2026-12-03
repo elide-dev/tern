@@ -168,6 +168,16 @@ installing:
 test-installing: installing
 	python3 -u tests/install_surface.py --runtime "$(RUNTIME)"
 
+.PHONY: project-info test-project-info
+project-info:
+	$(MAKE) -C "$(ELIDE_SOURCE)" build-project-info-surface
+	mkdir -p dist
+	cp "$(ELIDE_SOURCE)/target/debug/examples/project_info_surface" dist/.elide-tern-project-info.new
+	mv dist/.elide-tern-project-info.new dist/elide-tern-project-info
+
+test-project-info: project-info
+	python3 -u tests/project_info.py --runtime "$(RUNTIME)"
+
 .PHONY: toolchaining test-toolchaining
 toolchaining:
 	$(MAKE) -C "$(ELIDE_SOURCE)" build-toolchain-surface

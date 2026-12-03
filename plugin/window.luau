@@ -195,30 +195,37 @@ end
 -- again.
 local surface_support = {}
 
+-- `command`'s words appended to `argv`: "project info" is a subcommand of a command.
+local function with_words(argv, command)
+  for word in string.gmatch(command, "%S+") do
+    table.insert(argv, word)
+  end
+  return argv
+end
+
 -- Runs `run(cx, supported, later)` once `<runtime> <command> --surface` support is known;
 -- returns false while the help is read, else what `run` returns. `later` is true when `run` is
--- called from the probe's callback, where its result reaches no caller.
+-- called from the probe's callback, where its result reaches no caller. `command` may be several
+-- words ("project info").
 local function with_surface(cx, runtime, command, run)
   local key = runtime .. "\0" .. command
   if surface_support[key] then
     return run(cx, true)
   end
   local ok = pcall(function()
-    tern.process.run(
-      { runtime, "--ignore-version", "--no-color", command, "--help" },
-      { timeout_ms = 15000 },
-      function(result, current)
-        local text = "\n" .. (result.stdout or "") .. "\n" .. (result.stderr or "")
-        -- An option line (`  --surface <MODE>  …`), not a mention in prose.
-        local supported = result.status == 0 and string.find(text, "\n%s+%-%-surface[%s=<%[]") ~= nil
-        if supported then
-          surface_support[key] = true
-        end
-        if current then
-          run(current, supported, true)
-        end
+    local argv = with_words({ runtime, "--ignore-version", "--no-color" }, command)
+    table.insert(argv, "--help")
+    tern.process.run(argv, { timeout_ms = 15000 }, function(result, current)
+      local text = "\n" .. (result.stdout or "") .. "\n" .. (result.stderr or "")
+      -- An option line (`  --surface <MODE>  …`), not a mention in prose.
+      local supported = result.status == 0 and string.find(text, "\n%s+%-%-surface[%s=<%[]") ~= nil
+      if supported then
+        surface_support[key] = true
       end
-    )
+      if current then
+        run(current, supported, true)
+      end
+    end)
   end)
   if not ok then
     return run(cx, false)
@@ -340,7 +347,7 @@ local function runtime_action(cx, context, command, target, opened, options)
   local runtime = runtime_path(config)
   options = options or {}
   return with_surface(cx, runtime, command, function(current, screen, later)
-    local argv = { runtime, "--ignore-version", command }
+    local argv = with_words({ runtime, "--ignore-version" }, command)
     if screen then
       table.insert(argv, "--surface=screen")
     end
@@ -866,6 +873,7 @@ local function project_menu(context, cx)
     { label = "Open REPL", value = "repl", icon = "terminal" },
     { label = "Serve static files", value = "static", icon = "server" },
     { label = "Serve a script…", value = "script", icon = "server" },
+    { label = "Project info", value = "project info", icon = "info" },
     { label = "Open manifest", value = "manifest", icon = "file" },
   }
   -- Test runs only once there is one to view.
@@ -882,7 +890,13 @@ local function project_menu(context, cx)
     elseif current and item then
       if item.value == "test" then
         launch_job(current, "test", context.root, context.root)
-      elseif item.value == "build" or item.value == "run" or item.value == "install" or item.value == "toolchain" then
+      elseif
+        item.value == "build"
+        or item.value == "run"
+        or item.value == "install"
+        or item.value == "toolchain"
+        or item.value == "project info"
+      then
         project_action(current, context, item.value)
       elseif item.value == "debug" then
         launch_debug(current, context)
@@ -1011,6 +1025,7 @@ for _, action in
     { "build", "Build project", "wrench" },
     { "run", "Run project", "run" },
     { "toolchain", "Manage toolchains", "box" },
+    { "info", "Project info", "info", "project info" },
   }
 do
   tern.command({
@@ -1020,7 +1035,7 @@ do
     run = function(cx)
       detect(cx, function(context, current)
         if context then
-          project_action(current, context, action[1])
+          project_action(current, context, action[4] or action[1])
         else
           current:toast("info", "Open a local project directory first.")
         end
@@ -1669,6 +1684,8 @@ tern.route.link(function(request, cx)
   elseif target.root then
     if not tern.fs.exists(target.root .. "/elide.pkl") then
       problem = "Ignored an elide:// link whose root has no elide.pkl."
+    elseif target.action == "project" and target.path and not tern.fs.exists(target.path .. "/elide.pkl") then
+      problem = "Ignored an elide:// link whose member has no elide.pkl."
     end
   else
     local inside = false
@@ -1731,6 +1748,16 @@ tern.route.link(function(request, cx)
     -- A task row of `elide build --inspect`: that task's Build page, right of the link's pane.
     with_root(cx, target.root, function(current)
       runtime_action(current, { root = target.root }, "build", request.pane, nil, { args = { target.target } })
+    end)
+  elseif target.action == "tasks" then
+    -- "Build tasks" of an inline `elide project info`: the task list page, right of the link's pane.
+    with_root(cx, target.root, function(current)
+      runtime_action(current, { root = target.root }, "build", request.pane, nil, { args = { "--inspect" } })
+    end)
+  elseif target.action == "project" then
+    -- A member row of an inline `elide project info` (or the project itself): its Project page.
+    with_root(cx, target.root, function(current)
+      runtime_action(current, { root = target.root }, "project info", request.pane, nil, { cwd = target.path })
     end)
   elseif target.action == "toolchain" then
     -- "Manage" or a tool's install from `elide toolchain list`: the Toolchains page, right of the link's pane.
