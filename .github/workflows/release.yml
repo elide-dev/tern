@@ -74,7 +74,7 @@ jobs:
           SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           export SOURCE_DATE_EPOCH
           if [ "$TAG" = nightly ]; then set -- --nightly; else set --; fi
-          python3 scripts/package-plugin.py --out "$RUNNER_TEMP/release" --tag "$TAG" "$@"
+          python3 scripts/package-plugin.py --out "$RUNNER_TEMP/release" "$@"
       - name: Publish the nightly
         if: env.TAG == 'nightly'
         working-directory: tern

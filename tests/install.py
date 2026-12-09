@@ -37,14 +37,15 @@ with tempfile.TemporaryDirectory(prefix='tern-install-') as temporary:
         helper.chmod(0o755)
     (dist / 'elide-tern-ios-screen.LICENSE').write_text('screen licence\n')
     out = root / 'out'
-    archive = package_plugin.package(out, 'nightly', VERSION, dist)
+    archive = package_plugin.package(out, VERSION, dist)
     assert archive == out / ARCHIVE, archive
-    assert sorted(path.name for path in out.iterdir()) == ['SHA256SUMS', ARCHIVE, 'install.sh']
+    # The release holds the package and its checksum only; the installer stays in the repository.
+    assert sorted(path.name for path in out.iterdir()) == ['SHA256SUMS', ARCHIVE]
 
     # The archive is what SHA256SUMS lists, and packing again gives the same bytes.
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     assert (out / 'SHA256SUMS').read_text() == f'{digest}  {ARCHIVE}\n'
-    again = package_plugin.package(root / 'again', 'nightly', VERSION, dist)
+    again = package_plugin.package(root / 'again', VERSION, dist)
     assert again.read_bytes() == archive.read_bytes(), 'the archive is not reproducible'
 
     # One Tern plugin package, `elide/`, with the helpers in `bin/`.
@@ -64,17 +65,14 @@ with tempfile.TemporaryDirectory(prefix='tern-install-') as temporary:
     original = (source / 'plugin/plugin.toml').read_text()
     assert manifest == original.replace(f'version = "{package_plugin.version()}"', f'version = "{VERSION}"', 1)
     assert manifest != original and f'version = "{VERSION}"\n' in manifest
-    installer = (out / 'install.sh').read_text()
-    assert 'tag="nightly"' in installer and '@TAG@' not in installer
 
-    # A tag that is not one, and a missing helper, are refused.
-    assert raises_exit(lambda: package_plugin.package(root / 'bad', 'bad tag', VERSION, dist))
+    # A missing helper is refused.
     partial = root / 'partial'
     shutil.copytree(dist, partial)
     (partial / 'elide-tern-worker').unlink()
-    assert raises_exit(lambda: package_plugin.package(root / 'incomplete', 'nightly', VERSION, partial))
+    assert raises_exit(lambda: package_plugin.package(root / 'incomplete', VERSION, partial))
 
-    # The installer against this release, with a Tern that copies what it installs.
+    # scripts/install.sh against this release, with a Tern that copies what it installs.
     commands = root / 'commands'
     commands.mkdir()
     uname = commands / 'uname'
@@ -106,7 +104,7 @@ esac
             'TERN_LOG': str(log),
             'TMPDIR': str(scratch),
         }
-        return subprocess.run(['/bin/sh', str(release / 'install.sh')], env=environment, cwd=root,
+        return subprocess.run(['/bin/sh', str(source / 'scripts/install.sh'), 'nightly'], env=environment, cwd=root,
                               capture_output=True, text=True, timeout=30)
 
     result = run()
@@ -141,5 +139,5 @@ esac
     result = run()
     assert result.returncode != 0 and 'Apple Silicon' in result.stderr, result.stderr
     assert not log.exists()
-print('PASS: reproducible plugin package with SHA256SUMS and installer, refused tags and incomplete packs, '
+print('PASS: reproducible plugin package with SHA256SUMS, refused incomplete packs, '
       'install through tern, grammar link, checksum and platform checks')

@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """Packs the Elide plugin for a GitHub release: elide-tern-macos-arm64.tar.gz (the Tern plugin
-package `elide/`, with the native helpers in `bin/`), a SHA256SUMS that lists it, and the
-install.sh that installs that release.
+package `elide/`, with the native helpers in `bin/`) and a SHA256SUMS that lists it.
 
-  scripts/package-plugin.py --out DIR --tag TAG [--nightly] [--dist DIR]
+  scripts/package-plugin.py --out DIR [--nightly] [--dist DIR]
 
-`--tag` is the release the installer downloads from; `--nightly` versions the package
-`<plugin.toml version>+nightly.<commit date>.<commit>`. Build the helpers first (`make build`).
-The archive is reproducible: sorted entries, owner 0, mtime SOURCE_DATE_EPOCH (else 0).
+`--nightly` versions the package `<plugin.toml version>+nightly.<commit date>.<commit>`. Build
+the helpers first (`make build`). The archive is reproducible: sorted entries, owner 0, mtime
+SOURCE_DATE_EPOCH (else 0).
 """
 import argparse
 from datetime import datetime, timezone
@@ -69,9 +68,7 @@ def plugin_files(stage, version):
     manifest.write_text(VERSION.sub(f'version = "{version}"', manifest.read_text(), count=1))
 
 
-def package(out, tag, version, dist=SOURCE / 'dist'):
-    if not re.fullmatch(r'[A-Za-z0-9._-]+', tag):
-        raise SystemExit(f'Not a release tag: {tag!r}')
+def package(out, version, dist=SOURCE / 'dist'):
     stage = out / 'elide'
     archive = out / ARCHIVE
     if stage.exists() or archive.exists():
@@ -79,9 +76,6 @@ def package(out, tag, version, dist=SOURCE / 'dist'):
     for helper in HELPERS:
         path = dist / f'elide-tern-{helper}'
         require(path.is_file() and os.access(path, os.X_OK), f'{path} is missing; run make build')
-    installer = (SOURCE / 'scripts/install.sh').read_text()
-    if installer.count('@TAG@') != 1:
-        raise SystemExit('scripts/install.sh must name @TAG@ once')
     stage.mkdir(parents=True)
     plugin_files(stage, version)
     (stage / 'bin').mkdir()
@@ -114,17 +108,14 @@ def package(out, tag, version, dist=SOURCE / 'dist'):
     shutil.rmtree(stage)
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     (out / 'SHA256SUMS').write_text(f'{digest}  {ARCHIVE}\n')
-    (out / 'install.sh').write_text(installer.replace('@TAG@', tag))
-    (out / 'install.sh').chmod(0o755)
     return archive
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--tag', required=True)
     parser.add_argument('--nightly', action='store_true')
     parser.add_argument('--dist', type=Path, default=SOURCE / 'dist')
     arguments = parser.parse_args()
-    print(package(arguments.out.resolve(), arguments.tag,
-                  nightly_version() if arguments.nightly else version(), arguments.dist.resolve()))
+    print(package(arguments.out.resolve(), nightly_version() if arguments.nightly else version(),
+                  arguments.dist.resolve()))
