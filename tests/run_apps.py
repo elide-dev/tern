@@ -84,14 +84,17 @@ TESTED = '''23 tasks available:
 with tempfile.TemporaryDirectory(prefix='ta-', dir='/tmp') as temporary:
     state = Path(temporary).resolve()
 
-    def project(path, manifest, listing, info=None):
-        """A project whose stand-in runtime prints `listing` for `build --inspect`."""
+    def project(path, manifest, listing, info=None, export=None):
+        """A project whose stand-in runtime prints `listing` for `build --inspect` and `export` for
+        `project export`."""
         directory = state / path
         directory.mkdir(parents=True)
         (directory / 'elide.pkl').write_text('amends "elide:project.pkl"\n' + manifest)
         (directory / '.listing').write_text(listing)
         if info:
             (directory / '.info').write_text(json.dumps(info))
+        if export:
+            (directory / '.export').write_text(json.dumps(export))
         return directory
 
     ios = project('ios', 'name = "ios"\nios { bundleId = "com.example" }\n', IOS)
@@ -101,11 +104,25 @@ with tempfile.TemporaryDirectory(prefix='ta-', dir='/tmp') as temporary:
     droid = project('droid', 'name = "droid"\nandroid { namespace = "com.example" }\n', ANDROID)
     single = project('single', 'name = "single"\nios { bundleId = "com.example.one" }\n', SINGLE)
     tested = project('tested', 'name = "tested"\nandroid { namespace = "com.example.tested" }\n', TESTED)
+    # A workspace like `../relay`: a server, an Android app, an iOS app and a library for both.
+    shop = project('shop', 'name = "shop"\nworkspace { members { "server"; "ui"; "android"; "ios" } }\n', '',
+                   export={'name': 'shop', 'workspace': {'members': ['server', 'ui', 'android', 'ios']},
+                           'artifacts': {'dist': {'@type': 'elide.artifacts.Archive'}}})
+    project('shop/server', 'name = "server"\njvm { main = "MainKt" }\n', '',
+            export={'name': 'server', 'jvm': {'main': 'MainKt'}, 'artifacts': {}})
+    project('shop/ui', 'name = "ui"\nandroid {}\nios {}\n', '',
+            export={'name': 'ui', 'android': {}, 'ios': {},
+                    'artifacts': {'ui': {'@type': 'elide.android.AndroidAar'}, 'ui-ios': {'@type': 'elide.kotlin.Klib'}}})
+    project('shop/android', 'name = "android"\nandroid {}\n', "  android-run-app   Install and launch 'app'\n",
+            export={'name': 'android', 'android': {}, 'artifacts': {'app': {'@type': 'elide.android.AndroidApk'}}})
+    project('shop/ios', 'name = "ios"\nios {}\n', SINGLE,
+            export={'name': 'ios', 'ios': {}, 'artifacts': {'app': {'@type': 'elide.ios.IosApp'}}})
 
     package = state / 'crates/plugins/fixtures/elide'
     shutil.copytree(root / 'plugin', package, ignore=shutil.ignore_patterns('config.json', 'tern.d.luau'))
     # The runtime: answers the plugin's probes, lists the project's targets only when asked for
-    # their keys, then prints its arguments and stays alive so the run can be read from `ps`.
+    # their keys, then records where it runs, prints its arguments and stays alive so the run can
+    # be read from `ps`.
     fake_runtime = state / 'fake-elide'
     fake_runtime.write_text('''#!/bin/sh
 case "$*" in
@@ -113,7 +130,9 @@ case "$*" in
   *run*--help*) echo "      --surface=<MODE>  Draw the run as a view inside Tern: inline, screen or auto"; exit 0 ;;
   *build*--inspect*) [ "$ELIDE_INSPECT_TASK_KEYS" = 1 ] || exit 3; cat .listing; exit 0 ;;
   *project*info*--format=json*) cat .info; exit ;;
+  *project*export*) cat .export 2>/dev/null || echo '{}'; exit 0 ;;
 esac
+touch .ran
 echo "fake-elide $*"
 sleep 300
 ''')
@@ -287,6 +306,25 @@ else:
             assert not picker(), picker()
             settle(terminal)
             print('PASS: an application beside its test APK runs without a picker', flush=True)
+
+            # A workspace root with several projects to run: Run asks which, never offers the
+            # library, and runs the chosen one in its own directory; an Android one gets its device.
+            terminal = run_in(shop)
+            assert offered('serverJVM')['rows'] == 3, picker()
+            ctl('shot', 'run-apps-workspace')
+            choose('iosiOS', 'serverJVM')
+            assert wait(lambda: runs(), 30, 'the chosen member did not run') == ['--surface=screen'], runs()
+            assert (shop / 'ios/.ran').exists() and not (shop / '.ran').exists(), 'ran outside the member'
+            settle()
+            run_again(terminal)
+            choose('androidAndroid', 'iosiOS')
+            assert wait(lambda: runs(), 30, 'the Android member did not run') == [
+                '--surface=screen --device=PHONE1'], runs()
+            assert (shop / 'android/.ran').exists(), 'the Android member ran elsewhere'
+            assert not (shop / 'ui/.ran').exists()
+            settle(terminal)
+            print('PASS: a workspace root asks which project runs, without its library, and runs it in place',
+                  flush=True)
             assert 'plugin style sheet has errors' not in (out / 'tern.log').read_text()
         finally:
             subprocess.run(['pkill', '-f', str(fake_runtime)])

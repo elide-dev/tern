@@ -5,6 +5,7 @@ local source = require("./lib/source")
 local workspace = require("./lib/workspace")
 local android = require("./lib/android")
 local apps = require("./lib/apps")
+local members = require("./lib/members")
 local ios = require("./lib/ios")
 local loopback = require("./lib/loopback")
 local shell = require("./lib/shell")
@@ -366,61 +367,77 @@ local function runtime_action(cx, context, command, target, opened, options)
 end
 
 -- Run: the Run page for the project, right of the workspace's bottom terminal (`bottom`) when it
--- is open, else right of `target`. A project with several applications first asks which one runs.
--- An Android project first gets its device plan and deploys with `--device` or `--emulator` (the
--- embedded emulator Tern starts), so Elide starts no emulator of its own. The page opens first and
--- shows the build; once the build is done, the device pane opens beside the editor (`target`), in
--- the place of the open Compose previews.
+-- is open, else right of `target`. At a workspace root with several projects to run, Run first
+-- asks which one (`members.choose`), and runs it in its own directory; a project with several
+-- applications then asks which one runs. An Android project first gets its device plan and
+-- deploys with `--device` or `--emulator` (the embedded emulator Tern starts), so Elide starts no
+-- emulator of its own. The page opens first and shows the build; once the build is done, the
+-- device pane opens beside the editor (`target`), in the place of the open Compose previews.
 local function run_project(cx, context, target, opened, bottom)
   local below = bottom or target
-  -- The Run page of a project that deploys to no Android device, for `app` when one was chosen.
-  local function open(current, app)
-    local options = app and { args = { app.artifact } } or nil
+  -- The Run page of the project at `root` that deploys to no Android device, for `app` when one
+  -- was chosen.
+  local function open(current, root, app)
+    local options = { args = app and { app.artifact } or nil, cwd = root }
     local pane = runtime_action(current, context, "run", below, opened, options)
     if pane ~= false then
       opened(current, pane)
     end
   end
-  local function plain(current)
-    local config = current.hosts:current().kind == "local" and configuration()
-    if not config then
-      -- `runtime_action` says what is missing.
-      open(current, nil)
-      return
-    end
-    apps.choose(current, runtime_path(config), context.root, function(fresh, app)
+  local function plain(current, runtime, root)
+    apps.choose(current, runtime, root, function(fresh, app)
       if app == false then
         opened(fresh, nil)
       else
-        open(fresh, app)
+        open(fresh, root, app)
       end
     end)
   end
-  if not android.declared(context.root) then
-    plain(cx)
+  local function device(current, runtime, root)
+    android.run_device(current, { root = root }, function(fresh, plan)
+      if plan == false then
+        opened(fresh, nil)
+        return
+      end
+      if not plan then
+        plain(fresh, runtime, root)
+        return
+      end
+      -- Armed before the split: Tern can abort this hook as the split returns.
+      if plan.display then
+        plan.beside = target
+        android.follow(fresh, plan)
+      end
+      local pane = runtime_action(fresh, context, "run", below, function(later, page)
+        android.followed(later, page)
+        opened(later, page)
+      end, { args = plan.args, cwd = plan.root })
+      if pane ~= false then
+        android.followed(fresh, pane)
+        opened(fresh, pane)
+      end
+    end)
+  end
+  local config = cx.hosts:current().kind == "local" and configuration()
+  if not config then
+    -- `runtime_action` says what is missing.
+    open(cx, context.root, nil)
     return false
   end
-  android.run_device(cx, context, function(current, device)
-    if device == false then
+  local runtime = runtime_path(config)
+  members.choose(cx, runtime, context.root, function(current, project)
+    if project == false then
       opened(current, nil)
-      return
-    end
-    if not device then
-      plain(current)
-      return
-    end
-    -- Armed before the split: Tern can abort this hook as the split returns.
-    if device.display then
-      device.beside = target
-      android.follow(current, device)
-    end
-    local pane = runtime_action(current, context, "run", below, function(fresh, page)
-      android.followed(fresh, page)
-      opened(fresh, page)
-    end, { args = device.args, cwd = device.root })
-    if pane ~= false then
-      android.followed(current, pane)
-      opened(current, pane)
+    elseif project then
+      if project.android then
+        device(current, runtime, project.root)
+      else
+        plain(current, runtime, project.root)
+      end
+    elseif android.declared(context.root) then
+      device(current, runtime, context.root)
+    else
+      plain(current, runtime, context.root)
     end
   end)
   return false

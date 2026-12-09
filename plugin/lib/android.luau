@@ -939,15 +939,15 @@ end
 -- Prepares the device an Android project's Run deploys to, by Elide's own choice of device but
 -- inside Tern: one attached device (a running emulator or a phone) is used; none starts the
 -- project's AVD for the embedded emulator, creating it from the project when missing; several
--- prefer the project's AVD, else ask. A workspace with several Android projects first asks which
--- one runs, offering the last one chosen there first; a project with several applications then
--- asks which one (`apps.choose`), before any device starts. Calls `done(cx, plan)` once: `{ root,
--- args, display? }` (`root` is the chosen project's, `args` select the device and the chosen
--- application for `elide run`, `display` is the device pane `M.follow` opens once the Run page's
--- build is done), nil when the project is not Android, false when the run cannot go ahead (a
--- toast says why, unless the user cancelled). Nothing waits for a boot: the project's AVD boots
--- while the build runs, and `--emulator` makes Elide wait for it, so the Run page shows the build
--- from its start.
+-- prefer the project's AVD, else ask. `context.root` is the project that runs: at a workspace
+-- root the Run has chosen the member already (`members.choose`). A project with several
+-- applications first asks which one (`apps.choose`), before any device starts. Calls
+-- `done(cx, plan)` once: `{ root, args, display? }` (`root` is the project's, `args` select the
+-- device and the chosen application for `elide run`, `display` is the device pane `M.follow`
+-- opens once the Run page's build is done), nil when the project is not Android, false when the
+-- run cannot go ahead (a toast says why, unless the user cancelled). Nothing waits for a boot:
+-- the project's AVD boots while the build runs, and `--emulator` makes Elide wait for it, so the
+-- Run page shows the build from its start.
 function M.run_device(cx, context, done)
   if not local_host(cx) then
     done(cx, false)
@@ -1002,42 +1002,6 @@ function M.run_device(cx, context, done)
       plan.args, plan.display = { "--device=" .. value.serial }, display
       finish(fresh, plan)
     end, fail)
-  end
-  -- The project chosen last in this workspace, kept across reloads.
-  local remembered = "android:run-project:" .. context.root
-  local prepare
-  -- Asks which of the workspace's Android `projects` runs, the last one chosen first, then
-  -- prepares its device.
-  local function choose(current, projects)
-    local last = tern.kv.get(remembered)
-    local items = {}
-    for _, member in projects do
-      local path = member.root
-      if string.sub(path, 1, #context.root + 1) == context.root .. "/" then
-        path = string.sub(path, #context.root + 2)
-      end
-      -- The directory says nothing more when the project is named after it.
-      local detail = if path ~= member.name then path else nil
-      local item = { label = member.name, detail = detail, value = member.root, current = member.root == last }
-      table.insert(items, if item.current then 1 else #items + 1, item)
-    end
-    current
-      :pick({ placeholder = "Run which Android project?", icon = "smartphone", action = "run", items = items })
-      :next(function(item, err, fresh)
-        if not fresh then
-          return
-        end
-        if not item then
-          if err then
-            fresh:toast("error", err)
-          end
-          done(fresh, false)
-          return
-        end
-        tern.kv.set(remembered, item.value)
-        state.context = { root = item.value }
-        prepare(fresh)
-      end)
   end
   -- Chooses among the devices the helper listed (`value`) and reports the plan.
   local function devices(current, value)
@@ -1104,7 +1068,7 @@ function M.run_device(cx, context, done)
         done(fresh, false)
       end)
   end
-  function prepare(from)
+  local function prepare(from)
     request(from, state, "list", {}, function(current, value)
       local project = value.project
       state.sdk = value.sdk
@@ -1126,8 +1090,6 @@ function M.run_device(cx, context, done)
       end
       if type(value) == "table" and value.code == "not-android" then
         done(current, nil)
-      elseif type(value) == "table" and type(value.projects) == "table" and #value.projects > 0 then
-        choose(current, value.projects)
       else
         fail(current, message)
       end

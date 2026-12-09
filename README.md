@@ -526,17 +526,20 @@ logcat, is drawn as records: time, thread, level, tag and the message in the lev
 wrapped to the pane; a narrow pane puts the message under its tag. Runtimes without the
 page print plain `elide run` output instead. A typed `elide run` in a project draws inline too,
 on a terminal of its own, so the program keeps stdin.
-In a project that declares several Android or iOS applications, Run first asks which one to run,
-listing the last one chosen first, and starts it with `elide run <application>`; dismissing the
-picker runs nothing. A workspace member is asked about its own applications only. At a workspace
-root Elide chooses the project first, so Run asks nothing there. An Android project is asked
-before its device is prepared. Run `lua tests/apps.lua` for the listing's unit tests and
-`make test-run-apps` for the picker in an isolated headless Tern.
+At a workspace root with several projects to run (a script entrypoint, a JVM main class, an Android
+APK or an iOS app), where `elide run` would refuse to choose, Run first asks which one, listing the
+last one chosen first, and runs it in its own directory. A library, such as an Android AAR or a
+Kotlin/Native framework, has nothing to run and is never offered. A root whose `entrypoint` names
+what runs, or that runs itself, is not asked about.
+In a project that declares several Android or iOS applications, Run then asks which one to run,
+listing the last one chosen first, and starts it with `elide run <application>`; dismissing either
+picker runs nothing. A workspace member is asked about its own applications only. An Android project
+is asked before its device is prepared. Run `lua tests/members.lua` and `lua tests/apps.lua` for the
+unit tests and `make test-run-apps` for both pickers in an isolated headless Tern.
 In an Android project, Run first picks the device: the only attached one; with none, the
 project's AVD, started headless (created from the project when missing; the Run page opens
 as soon as the emulator holds the AVD, about a second, and Elide adopts it); with several, the project's AVD if it runs,
-else a picker. In a workspace with several Android projects, Run first asks which one to run,
-listing the last one chosen first. The Run page opens first and shows the build while the
+else a picker. The Run page opens first and shows the build while the
 emulator boots; once the build is done, the emulator's device pane
 opens beside the editor, in the place of a Compose preview in that tab, and every open Compose
 preview closes. A failed build shows no device pane. The project's AVD deploys with
