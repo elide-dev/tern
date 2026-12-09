@@ -526,6 +526,12 @@ logcat, is drawn as records: time, thread, level, tag and the message in the lev
 wrapped to the pane; a narrow pane puts the message under its tag. Runtimes without the
 page print plain `elide run` output instead. A typed `elide run` in a project draws inline too,
 on a terminal of its own, so the program keeps stdin.
+In a project that declares several Android or iOS applications, Run first asks which one to run,
+listing the last one chosen first, and starts it with `elide run <application>`; dismissing the
+picker runs nothing. A workspace member is asked about its own applications only. At a workspace
+root Elide chooses the project first, so Run asks nothing there. An Android project is asked
+before its device is prepared. Run `lua tests/apps.lua` for the listing's unit tests and
+`make test-run-apps` for the picker in an isolated headless Tern.
 In an Android project, Run first picks the device: the only attached one; with none, the
 project's AVD, started headless (created from the project when missing; the Run page opens
 as soon as the emulator holds the AVD, about a second, and Elide adopts it); with several, the project's AVD if it runs,

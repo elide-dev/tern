@@ -53,6 +53,7 @@ test-plain:
 	$(LUA) tests/diagnostics.lua
 	$(LUA) tests/shell.lua
 	$(LUA) tests/broker.lua
+	$(LUA) tests/apps.lua
 	$(MAKE) test-android-unit
 	$(MAKE) test-ios-unit
 	python3 tests/install.py
@@ -205,6 +206,10 @@ test-help: help
 .PHONY: test-workspace
 test-workspace: build
 	python3 -u tests/workspace.py $(if $(HEADLESS),--headless)
+
+.PHONY: test-run-apps
+test-run-apps: broker
+	python3 -u tests/run_apps.py
 
 .PHONY: test-install
 test-install:
