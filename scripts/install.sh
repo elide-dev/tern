@@ -1,12 +1,17 @@
 #!/bin/sh
-# Installs the Elide plugin for Tern from the GitHub release this script was published with
-# (scripts/package-plugin.py fills in the tag).
+# Installs the Elide plugin for Tern from a GitHub release of elide-dev/tern: the latest, or the
+# release named by the first argument (`nightly` for the build of the current main).
 set -eu
 
 main() {
-  tag="@TAG@"
+  tag="${1:-latest}"
   archive="elide-tern-macos-arm64.tar.gz"
-  base="${ELIDE_TERN_RELEASE_URL:-https://github.com/elide-dev/tern/releases/download/$tag}"
+  if [ "$tag" = latest ]; then
+    release="https://github.com/elide-dev/tern/releases/latest/download"
+  else
+    release="https://github.com/elide-dev/tern/releases/download/$tag"
+  fi
+  base="${ELIDE_TERN_RELEASE_URL:-$release}"
   if [ "$(uname -s)/$(uname -m)" != "Darwin/arm64" ]; then
     echo "The Elide plugin for Tern is built for macOS on Apple Silicon only." >&2
     exit 1

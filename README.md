@@ -16,20 +16,21 @@ On macOS with Apple Silicon, with Tern 0.9.27 or newer and an `elide` on `PATH` 
 `elide tern --help` lists `repl`, `project` and `debug`:
 
 ```sh
-curl -fsSL https://github.com/elide-dev/tern/releases/latest/download/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/elide-dev/tern/main/scripts/install.sh | sh
 ```
 
-For the build of the current `main`, use the nightly installer:
+For the build of the current `main`, name the nightly release:
 
 ```sh
-curl -fsSL https://github.com/elide-dev/tern/releases/download/nightly/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/elide-dev/tern/main/scripts/install.sh | sh -s nightly
 ```
 
-The installer downloads that release's `elide-tern-macos-arm64.tar.gz`, checks it against
-`SHA256SUMS` and hands the unpacked package to `tern plugin install --force`; run it again to
-update. The package holds the plugin and its helpers (broker, worker, Android and iOS), not a
-runtime. To install by hand, unpack the archive and run `tern plugin install ./elide`. A linked
-checkout, or the retired `0.1.0-preview.1` bundle, has to be unlinked first
+[`scripts/install.sh`](scripts/install.sh) downloads the release's `elide-tern-macos-arm64.tar.gz`,
+checks it against `SHA256SUMS` and hands the unpacked package to `tern plugin install --force`; run
+it again to update. The package holds the plugin and its helpers (broker, worker, Android and iOS),
+not a runtime. To install by hand, unpack the archive from the
+[releases](https://github.com/elide-dev/tern/releases) and run `tern plugin install ./elide`. A
+linked checkout, or the retired `0.1.0-preview.1` bundle, has to be unlinked first
 (`tern plugin unlink elide`); `tern plugin remove elide` uninstalls.
 
 Settings are optional and live in `config.json` in the plugin's data folder
