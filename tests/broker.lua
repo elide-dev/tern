@@ -17,6 +17,9 @@ local spawned
 _G.tern = {
   plugin = { dir = "/plugin", data = "/data" },
   fs = {
+    exists = function()
+      return true
+    end,
     read = function()
       return "config"
     end,
@@ -53,6 +56,11 @@ _G.tern = {
     callback()
   end,
 }
+
+-- The sibling resolver Tern provides to plugin modules.
+function require(name)
+  return dofile(here .. "/../plugin/lib/" .. string.match(name, "^%./(.+)$") .. ".luau")
+end
 
 local function load()
   ran, answers, spawned = {}, {}, nil

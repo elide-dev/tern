@@ -246,6 +246,7 @@ tern.lens.define("tap", {
 -- block"). Launch arguments: the absolute file, then optionally the project root and a line.
 local broker = require("./lib/broker")
 local buffer = require("./lib/buffer")
+local settings = require("./lib/config")
 local links = require("./lib/links")
 local source = require("./lib/source")
 local compose = require("./lib/compose")
@@ -358,16 +359,10 @@ end)
 -- Elide run leaves a marker naming the simulator it selected and the pane, from which the window
 -- opens that simulator's pane.
 tern.on("spawn", function(spec)
-  local ok, config = pcall(function()
-    return tern.json.decode(tern.fs.read(tern.plugin.dir .. "/config.json", 65536))
-  end)
+  local config = settings.load() or {}
   local function helper(name)
-    local path = ok and type(config) == "table" and type(config[name]) == "string" and config[name]
-      or "../dist/elide-tern-" .. name
-    if string.sub(path, 1, 1) ~= "/" then
-      path = tern.plugin.dir .. "/" .. path
-    end
-    return tern.fs.exists(path) and path or nil
+    local file = settings.helper(config, name)
+    return tern.fs.exists(file) and file or nil
   end
   local android, ios = helper("android"), helper("ios")
   if android then

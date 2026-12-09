@@ -9,24 +9,15 @@ local ios = require("./lib/ios")
 local loopback = require("./lib/loopback")
 local shell = require("./lib/shell")
 
-local function path(value)
-  if string.sub(value, 1, 1) == "/" then
-    return value
-  end
-  return tern.plugin.dir .. "/" .. value
-end
+local settings = require("./lib/config")
+local path = settings.path
 
 local function configuration(cx)
-  local ok, config = pcall(function()
-    return tern.json.decode(tern.fs.read(tern.plugin.dir .. "/config.json", 65536))
-  end)
-  if ok and type(config) == "table" then
-    return config
+  local config, invalid = settings.load()
+  if not config and cx then
+    cx:toast("error", "config.json is not a JSON object.", invalid)
   end
-  if cx then
-    cx:toast("error", "Configure plugin/config.json before launching a runtime.")
-  end
-  return nil
+  return config
 end
 
 local function local_host(cx)
@@ -85,7 +76,7 @@ local function host(cx, config, kind, argv, open, opened)
           if answered then
             current:toast(
               "error",
-              "The configured runtime doesn't support `elide tern`; update it or set a launcher in plugin/config.json.",
+              "The configured runtime doesn't support `elide tern`; update it or set a launcher in config.json.",
               runtime
             )
           else
@@ -161,18 +152,22 @@ local function launch(cx, language, context, target, opened)
     return
   end
   if type(config.sdk) ~= "string" then
-    cx:toast("error", "Set the embedded SDK directory in plugin/config.json.")
+    cx:toast(
+      "error",
+      "Open REPL needs Elide's embedded SDK: unpack one and set `sdk` in config.json.",
+      settings.user_file
+    )
     return
   end
   -- The broker accepts only a complete SDK, and the runtime reports a missing one without its path.
   local sdk = path(config.sdk)
   if not tern.fs.exists(sdk .. "/embedder.json") then
-    cx:toast("error", "No embedded SDK at the `sdk` path in plugin/config.json.", sdk)
+    cx:toast("error", "No embedded SDK at the `sdk` path in config.json.", sdk)
     return
   end
-  local broker = path(config.broker or "../dist/elide-tern-broker")
+  local broker = settings.helper(config, "broker")
   if not tern.fs.exists(broker) then
-    cx:toast("error", "No broker at the `broker` path in plugin/config.json; run `make build`.", broker)
+    cx:toast("error", "No broker at this path; reinstall the plugin, or run `make build` in a checkout.", broker)
     return
   end
   context = context or project.current(cx)
@@ -245,7 +240,7 @@ local function launch_job(cx, kind, subject, cwd, target, opened)
   local runtime = runtime_path(config)
   if kind == "test" and cwd then
     local argv = launcher(config, "project")
-    table.insert(argv, path(config.broker or "../dist/elide-tern-broker"))
+    table.insert(argv, settings.helper(config, "broker"))
     table.insert(
       argv,
       config.project_state or (config.state and (config.state .. "-projects")) or (tern.plugin.data .. "/projects")
@@ -301,7 +296,7 @@ local function launch_debug(cx, context, target, opened, file)
   end
   local runtime = runtime_path(config)
   local argv = launcher(config, "debug")
-  table.insert(argv, path(config.broker or "../dist/elide-tern-broker"))
+  table.insert(argv, settings.helper(config, "broker"))
   table.insert(
     argv,
     config.project_state or (config.state and (config.state .. "-projects")) or (tern.plugin.data .. "/projects")
@@ -983,10 +978,10 @@ local function detect(cx, callback, explicit, recheck)
     end
     return
   end
-  local broker = path(config.broker or "../dist/elide-tern-broker")
+  local broker = settings.helper(config, "broker")
   if not tern.fs.exists(broker) then
     if callback then
-      cx:toast("error", "No broker at the `broker` path in plugin/config.json; run `make build`.", broker)
+      cx:toast("error", "No broker at this path; reinstall the plugin, or run `make build` in a checkout.", broker)
     end
     return
   end
