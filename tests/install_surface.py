@@ -3,12 +3,14 @@ the ecosystem table, downloads and dependency tree, the bounded report, an up-to
 the full page and the inline block, a failed resolution, and npm beside Maven. Needs network
 access to Maven Central (and the npm registry for the npm part)."""
 import argparse
+import http.server
 import json
 import re
 import shlex
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -24,6 +26,10 @@ tern = shutil.which('tern')
 
 MANIFEST = 'amends "elide:project.pkl"\n\nname = "install-example"\n\ndependencies { "maven:%s" }\n'
 GUAVA = 'com.google.guava:guava:33.4.0-jre'
+# Resolves against `Held` alone: an install of it runs until it is cancelled.
+HELD = ('amends "elide:project.pkl"\n\nname = "install-example"\n\n'
+        'dependencyResolution { maven { enableDefaultRepositories = false; repositories { ["held"] = "http://127.0.0.1:%d/" } } }\n\n'
+        'dependencies { "maven:com.example:held:1.0.0" }\n')
 PACKAGE_JSON = '{"dependencies":{"is-number":"7.0.0"}}\n'
 
 
@@ -39,6 +45,19 @@ def records(stderr):
     return found
 
 
+class Held(http.server.BaseHTTPRequestHandler):
+    """A Maven repository that takes requests and never answers them."""
+
+    def do_GET(self):
+        # Returns once the client hangs up.
+        self.rfile.read(1)
+
+    do_HEAD = do_GET
+
+    def log_message(self, *arguments):
+        pass
+
+
 with tempfile.TemporaryDirectory(prefix='install-') as temporary:
     state = Path(temporary)
     project = (state / 'Install λ').resolve()
@@ -48,6 +67,8 @@ with tempfile.TemporaryDirectory(prefix='install-') as temporary:
     source.write_text('final class Example {}\n')
     manifest = project / 'elide.pkl'
     manifest.write_text(MANIFEST % GUAVA)
+    held = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Held)
+    threading.Thread(target=held.serve_forever, daemon=True).start()
     socket = state / 'control.sock'
     with (out / 'tern.log').open('w') as log:
         server = subprocess.Popen([tern, 'serve', '--control', str(socket), '--out', str(out)], stdout=log, stderr=log)
@@ -192,8 +213,10 @@ with tempfile.TemporaryDirectory(prefix='install-') as temporary:
             ctl('appearance', 'light')
 
             # Ctrl-C stops an inline install; its block stays in scrollback drawn as cancelled, with
-            # no Cancel left to press.
-            run('--fresh')
+            # no Cancel left to press. The repository never answers, so the install is still
+            # running when the key arrives.
+            manifest.write_text(HELD % held.server_address[1])
+            run()
             wait(lambda: status('Starting') or status('Installing'), timeout=60)
             ctl('key', 'Control+c')
             wait(lambda: not host_running(), timeout=60)
