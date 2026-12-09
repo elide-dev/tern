@@ -13,7 +13,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 30
     env:
-      HAS_RUNTIME: ${{ secrets.ELIDE_RUNTIME_TOKEN != '' }}
+      HAS_RUNTIME: ${{ secrets.ELIDE_RUNTIME_DEPLOY_KEY != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,7 +40,7 @@ jobs:
         with:
           repository: elide-dev/runtime
           ref: ${{ steps.pin.outputs.rev }}
-          token: ${{ secrets.ELIDE_RUNTIME_TOKEN }}
+          ssh-key: ${{ secrets.ELIDE_RUNTIME_DEPLOY_KEY }}
           path: elide
           submodules: false
           persist-credentials: false
@@ -53,4 +53,4 @@ jobs:
           make test-unit
       - name: Runtime source unavailable
         if: env.HAS_RUNTIME != 'true'
-        run: echo "::notice::ELIDE_RUNTIME_TOKEN is not set; the Rust and broker checks were skipped"
+        run: echo "::notice::ELIDE_RUNTIME_DEPLOY_KEY is not set; the Rust and broker checks were skipped"
