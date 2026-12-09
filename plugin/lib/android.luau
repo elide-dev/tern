@@ -1,3 +1,4 @@
+local apps = require("./apps")
 local ios = require("./ios")
 local ui = tern.ui
 local M = {}
@@ -939,12 +940,14 @@ end
 -- inside Tern: one attached device (a running emulator or a phone) is used; none starts the
 -- project's AVD for the embedded emulator, creating it from the project when missing; several
 -- prefer the project's AVD, else ask. A workspace with several Android projects first asks which
--- one runs, offering the last one chosen there first. Calls `done(cx, plan)` once: `{ root,
--- args, display? }` (`root` is the chosen project's, `args` select the device for `elide run`,
--- `display` is the device pane `M.follow` opens once the Run page's build is done), nil when the
--- project is not Android, false when the run cannot go ahead (a toast says why, unless the user
--- cancelled). Nothing waits for a boot: the project's AVD boots while the build runs, and
--- `--emulator` makes Elide wait for it, so the Run page shows the build from its start.
+-- one runs, offering the last one chosen there first; a project with several applications then
+-- asks which one (`apps.choose`), before any device starts. Calls `done(cx, plan)` once: `{ root,
+-- args, display? }` (`root` is the chosen project's, `args` select the device and the chosen
+-- application for `elide run`, `display` is the device pane `M.follow` opens once the Run page's
+-- build is done), nil when the project is not Android, false when the run cannot go ahead (a
+-- toast says why, unless the user cancelled). Nothing waits for a boot: the project's AVD boots
+-- while the build runs, and `--emulator` makes Elide wait for it, so the Run page shows the build
+-- from its start.
 function M.run_device(cx, context, done)
   if not local_host(cx) then
     done(cx, false)
@@ -957,6 +960,13 @@ function M.run_device(cx, context, done)
       done(current, false)
     end
   end
+  -- Reports `plan`, its `args` ending with the application chosen for the run, when one was.
+  local function finish(current, plan)
+    if state.app then
+      table.insert(plan.args, state.app.artifact)
+    end
+    done(current, plan)
+  end
   -- Reports the plan for `device`; `start` starts the project's AVD first. The page opens as soon
   -- as the emulator holds the AVD, before adb lists it: Elide's `--emulator` adopts an emulator
   -- holding the AVD rather than booting its own, and the device pane, which finds it by name,
@@ -967,7 +977,7 @@ function M.run_device(cx, context, done)
       current:toast("info", "Starting " .. device.name .. "…")
       request(current, state, "start", { "--name", device.name, "--held" }, function(fresh)
         plan.args, plan.display = { "--emulator" }, { name = device.name, start = true }
-        done(fresh, plan)
+        finish(fresh, plan)
       end, fail)
       return
     end
@@ -981,7 +991,7 @@ function M.run_device(cx, context, done)
     end
     if not device.physical and device.name == project_avd then
       plan.args, plan.display = { "--emulator" }, display
-      done(current, plan)
+      finish(current, plan)
       return
     end
     -- Elide installs on a `--device` as soon as adb lists it; another emulator may still boot.
@@ -990,7 +1000,7 @@ function M.run_device(cx, context, done)
     end
     request(current, state, "wait", { "--serial", device.serial }, function(fresh, value)
       plan.args, plan.display = { "--device=" .. value.serial }, display
-      done(fresh, plan)
+      finish(fresh, plan)
     end, fail)
   end
   -- The project chosen last in this workspace, kept across reloads.
@@ -1029,71 +1039,87 @@ function M.run_device(cx, context, done)
         prepare(fresh)
       end)
   end
+  -- Chooses among the devices the helper listed (`value`) and reports the plan.
+  local function devices(current, value)
+    local project = value.project
+    local candidates = {}
+    for _, avd in value.avds or {} do
+      if avd.serial then
+        table.insert(
+          candidates,
+          { name = avd.name, serial = avd.serial, state = avd.state, embeddable = avd.embeddable == true }
+        )
+      end
+    end
+    for _, device in value.devices or {} do
+      if device.state == "device" then
+        table.insert(candidates, { name = device.name, serial = device.serial, physical = true })
+      end
+    end
+    if #candidates == 0 then
+      local exists = false
+      for _, avd in value.avds or {} do
+        exists = exists or avd.name == project.avd
+      end
+      if exists then
+        embed(current, { name = project.avd }, project.root, project.avd, true)
+      else
+        current:toast("info", "Creating " .. project.avd .. " from the project…")
+        request(current, state, "create", {}, function(fresh)
+          embed(fresh, { name = project.avd }, project.root, project.avd, true)
+        end, fail)
+      end
+      return
+    end
+    local chosen = #candidates == 1 and candidates[1] or nil
+    for _, candidate in candidates do
+      if not chosen and not candidate.physical and candidate.name == project.avd then
+        chosen = candidate
+      end
+    end
+    if chosen then
+      embed(current, chosen, project.root, project.avd, false)
+      return
+    end
+    local items = {}
+    for _, candidate in candidates do
+      local label = candidate.name and (candidate.name .. " · " .. candidate.serial) or candidate.serial
+      table.insert(items, { label = label, value = candidate.serial })
+    end
+    current
+      :pick({ placeholder = "Run " .. project.name .. " on", icon = "smartphone", items = items })
+      :next(function(item, err, fresh)
+        if not fresh then
+          return
+        end
+        for _, candidate in candidates do
+          if item and candidate.serial == item.value then
+            embed(fresh, candidate, project.root, project.avd, false)
+            return
+          end
+        end
+        if err then
+          fresh:toast("error", err)
+        end
+        done(fresh, false)
+      end)
+  end
   function prepare(from)
     request(from, state, "list", {}, function(current, value)
       local project = value.project
       state.sdk = value.sdk
-      local candidates = {}
-      for _, avd in value.avds or {} do
-        if avd.serial then
-          table.insert(
-            candidates,
-            { name = avd.name, serial = avd.serial, state = avd.state, embeddable = avd.embeddable == true }
-          )
-        end
-      end
-      for _, device in value.devices or {} do
-        if device.state == "device" then
-          table.insert(candidates, { name = device.name, serial = device.serial, physical = true })
-        end
-      end
-      if #candidates == 0 then
-        local exists = false
-        for _, avd in value.avds or {} do
-          exists = exists or avd.name == project.avd
-        end
-        if exists then
-          embed(current, { name = project.avd }, project.root, project.avd, true)
+      -- The application first: a dismissed picker leaves no emulator starting.
+      apps.choose(current, runtime_path(configuration() or {}), project.root, function(chosen, app)
+        if app == false then
+          done(chosen, false)
+        elseif app and app.platform ~= "android" then
+          -- The project builds for another platform too, and that application was chosen.
+          done(chosen, { root = project.root, context = state.context, args = { app.artifact } })
         else
-          current:toast("info", "Creating " .. project.avd .. " from the project…")
-          request(current, state, "create", {}, function(fresh)
-            embed(fresh, { name = project.avd }, project.root, project.avd, true)
-          end, fail)
+          state.app = app or nil
+          devices(chosen, value)
         end
-        return
-      end
-      local chosen = #candidates == 1 and candidates[1] or nil
-      for _, candidate in candidates do
-        if not chosen and not candidate.physical and candidate.name == project.avd then
-          chosen = candidate
-        end
-      end
-      if chosen then
-        embed(current, chosen, project.root, project.avd, false)
-        return
-      end
-      local items = {}
-      for _, candidate in candidates do
-        local label = candidate.name and (candidate.name .. " · " .. candidate.serial) or candidate.serial
-        table.insert(items, { label = label, value = candidate.serial })
-      end
-      current
-        :pick({ placeholder = "Run " .. project.name .. " on", icon = "smartphone", items = items })
-        :next(function(item, err, fresh)
-          if not fresh then
-            return
-          end
-          for _, candidate in candidates do
-            if item and candidate.serial == item.value then
-              embed(fresh, candidate, project.root, project.avd, false)
-              return
-            end
-          end
-          if err then
-            fresh:toast("error", err)
-          end
-          done(fresh, false)
-        end)
+      end)
     end, function(current, message, value)
       if not current then
         return
