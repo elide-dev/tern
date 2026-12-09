@@ -227,13 +227,16 @@ mod tests {
   }
 
   fn project(files: &[(&str, &str)]) -> std::path::PathBuf {
+    // Tests run in parallel and can read the same clock value: the serial keeps their roots apart.
+    static SERIAL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let root = std::env::temp_dir().join(format!(
-      "broker-coverage-{}-{}",
+      "broker-coverage-{}-{}-{}",
       std::process::id(),
       std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
-        .as_nanos()
+        .as_nanos(),
+      SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     for (path, text) in files {
       let path = root.join(path);
