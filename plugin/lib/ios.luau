@@ -1,15 +1,16 @@
 -- iOS simulators in the device manager and the palette, through the `elide-tern-ios` helper.
 -- `android.luau` owns the manager canvas and the device panes; it hands its helpers over in
 -- `M.install` and appends `M.section` to its view.
+local settings = require("./config")
 local ui = tern.ui
 local M = {}
-local configuration, plugin_path
+local configuration
 local hooks
 
 local HELPER_MISSING = "Could not run the iOS helper; run make ios."
 
 local function helper()
-  return plugin_path((configuration() or {}).ios or "../dist/elide-tern-ios")
+  return settings.helper(configuration() or {}, "ios")
 end
 
 -- The manager's iOS half; a palette command passes a fresh `state`.
@@ -452,8 +453,8 @@ function M.watch_started(cx)
   end)
 end
 
-function M.install(config, path, installed)
-  configuration, plugin_path, hooks = config, path, installed
+function M.install(config, installed)
+  configuration, hooks = config, installed
   for _, spec in
     {
       { id = "create", title = "Create iOS simulator" },

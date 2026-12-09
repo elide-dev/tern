@@ -54,6 +54,7 @@ test-plain:
 	$(LUA) tests/shell.lua
 	$(LUA) tests/broker.lua
 	$(LUA) tests/apps.lua
+	$(LUA) tests/config.lua
 	$(MAKE) test-android-unit
 	$(MAKE) test-ios-unit
 	python3 tests/install.py

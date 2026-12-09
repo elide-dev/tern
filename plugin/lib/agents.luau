@@ -1,4 +1,5 @@
 local broker = require("./broker")
+local settings = require("./config")
 
 local M = {}
 
@@ -28,7 +29,7 @@ function M.install(configuration, path, project)
       or (config.state and (config.state .. "-projects"))
       or (tern.plugin.data .. "/projects")
     local pending = call:wait(20000)
-    local binary = path(config.broker or "../dist/elide-tern-broker")
+    local binary = settings.helper(config, "broker")
     local function send()
       local ok, problem = pcall(function()
         tern.process.run({ binary, "request", state }, {

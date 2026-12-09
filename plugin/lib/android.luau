@@ -1,5 +1,6 @@
 local apps = require("./apps")
 local ios = require("./ios")
+local settings = require("./config")
 local ui = tern.ui
 local M = {}
 local entries = {}
@@ -257,7 +258,7 @@ end
 -- export` per member.
 local function command_args(state, command, arguments)
   local config = configuration() or {}
-  local argv = { plugin_path(config.android or "../dist/elide-tern-android"), command, "--json" }
+  local argv = { settings.helper(config, "android"), command, "--json" }
   local known = state.sdk and (command == "start" or command == "wait" or command == "pairing" or command == "pair")
   if known then
     table.insert(argv, "--sdk")
@@ -721,7 +722,7 @@ local function show(cx, device, replace, context, target, previews)
   if device.ios then
     argv = ios.argv(device, frame_style().value)
   else
-    argv = { plugin_path(config.android or "../dist/elide-tern-android"), "display" }
+    argv = { settings.helper(config, "android"), "display" }
     local function add(...)
       for _, value in { ... } do
         table.insert(argv, value)
@@ -1430,7 +1431,7 @@ end
 
 function M.install(config, path, runtime)
   configuration, plugin_path, runtime_path = config, path, runtime
-  ios.install(config, path, {
+  ios.install(config, {
     button = button,
     device_row = device_row,
     render = render,

@@ -1,21 +1,6 @@
 local M = {}
 
-local function configuration()
-  local ok, config = pcall(function()
-    return tern.json.decode(tern.fs.read(tern.plugin.dir .. "/config.json", 65536))
-  end)
-  if ok and type(config) == "table" then
-    return config
-  end
-  return nil
-end
-
-local function resolve(value)
-  if string.sub(value, 1, 1) == "/" then
-    return value
-  end
-  return tern.plugin.dir .. "/" .. value
-end
+local settings = require("./config")
 
 -- The request schema this plugin speaks (`PROTOCOL` in crates/broker/src/main.rs).
 local PROTOCOL = 2
@@ -140,36 +125,31 @@ local function send(binary, state, request, callback)
 end
 
 function M.request(request, callback)
-  local config = configuration()
+  local config = settings.load()
   if not config or type(config.sdk) ~= "string" then
-    callback(nil, "Configure plugin/config.json with the extracted Elide SDK directory.")
+    callback(nil, "Set `sdk` in config.json to an unpacked Elide embedded SDK directory.")
     return
   end
   if request.op == "open" then
     request.sdk = config.sdk
   end
-  send(
-    resolve(config.broker or "../dist/elide-tern-broker"),
-    config.state or (tern.plugin.data .. "/broker"),
-    request,
-    callback
-  )
+  send(settings.helper(config, "broker"), config.state or (tern.plugin.data .. "/broker"), request, callback)
 end
 
 -- The broker binary and state directory of the shared project operations (docs/protocol.md): the
 -- state the native project, debug and agent surfaces use, so attachments see one test and debug
 -- session per project. Nil without a configuration.
 local function project_broker()
-  local config = configuration()
+  local config = settings.load()
   if not config then
     return nil
   end
-  return resolve(config.broker or "../dist/elide-tern-broker"),
+  return settings.helper(config, "broker"),
     config.project_state or (config.state and (config.state .. "-projects")) or (tern.plugin.data .. "/projects"),
     config
 end
 
-local UNCONFIGURED = "Configure plugin/config.json before attaching to a project."
+local UNCONFIGURED = "config.json is not a JSON object."
 
 -- One shared project operation. `project_attach` gets the configured runtime filled in.
 function M.project(request, callback)
@@ -181,7 +161,7 @@ function M.project(request, callback)
   if request.op == "project_attach" then
     local runtime = config.runtime or "elide"
     if string.find(runtime, "/") then
-      runtime = resolve(runtime)
+      runtime = settings.path(runtime)
     end
     request.runtime = runtime
   end
