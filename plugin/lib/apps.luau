@@ -15,8 +15,10 @@ local PLATFORMS = {
 }
 
 -- The applications in the listing `ELIDE_INSPECT_TASK_KEYS=1 elide build --inspect` prints, in its
--- order: `{ project?, artifact, platform, title }`, `project` being the workspace member that
--- registers it. A test APK a manifest declares is listed too; Elide sets those aside itself.
+-- order: `{ project?, artifact, platform, title, test? }`, `project` being the workspace member
+-- that registers it. `test` marks a test APK: one with a device-test target of its own
+-- (`android-test-<a>`). An application whose `src/androidTest` is tested has that target too, but
+-- beside the target of the test APK built for it (`<a>-androidTest`).
 function M.parse(listing)
   local keys, order = {}, {}
   for line in string.gmatch(listing, "[^\n]+") do
@@ -43,10 +45,16 @@ function M.parse(listing)
           end
         end
         if artifact ~= "" and not variant then
-          table.insert(
-            apps,
-            { project = project, artifact = artifact, platform = platform.name, title = platform.title }
-          )
+          local test = platform.name == "android"
+            and keys[scope .. "android-test-" .. artifact] == true
+            and not keys[scope .. artifact .. "-androidTest"]
+          table.insert(apps, {
+            project = project,
+            artifact = artifact,
+            platform = platform.name,
+            title = platform.title,
+            test = test or nil,
+          })
         end
       end
     end
@@ -56,16 +64,28 @@ end
 
 -- The applications of `apps` an `elide run` in the project `info` describes (the document of
 -- `elide project info --format=json`; nil for a project outside a workspace) chooses between: a
--- project's own. None at a workspace root, where Elide chooses the project to run first.
+-- project's own, without its test APKs when it has an Android application that is not one, which
+-- is what their tests run against. None at a workspace root, where Elide chooses the project to
+-- run first.
 function M.own(apps, info)
   local member = type(info) == "table" and type(info.workspace) == "table" and info.name or nil
-  local own = {}
+  local own, runnable = {}, false
   for _, app in ipairs(apps) do
     if not app.project or app.project == member then
       table.insert(own, app)
+      runnable = runnable or (app.platform == "android" and not app.test)
     end
   end
-  return own
+  if not runnable then
+    return own
+  end
+  local candidates = {}
+  for _, app in ipairs(own) do
+    if not app.test then
+      table.insert(candidates, app)
+    end
+  end
+  return candidates
 end
 
 -- Asks which application of the project at `root` a Run starts, when `elide run` there would
@@ -136,7 +156,7 @@ function M.choose(cx, runtime, root, done)
       member = member or app.project ~= nil
     end
     if #apps < 2 or not member then
-      pick(current, apps)
+      pick(current, M.own(apps, nil))
       return
     end
     elide({ "project", "info", "--format=json" }, nil, function(fresh, document)

@@ -64,6 +64,22 @@ SINGLE = '''12 tasks available:
 
   ios-run-simulator-app   Install and run 'app' on the project's simulator
 '''
+TESTED = '''23 tasks available:
+
+  android-run-app   Install and launch 'app' on a device
+
+  android-run-device-app   Install and launch 'app' on a connected device
+
+  android-run-emulator-app   Install and launch 'app' on the emulator
+
+  android-run-device-tests   Install and launch 'tests' on a connected device
+
+  android-run-emulator-tests   Install and launch 'tests' on the emulator
+
+  android-run-tests   Install and launch 'tests' on a device
+
+  android-test-tests   Run the instrumented tests of 'tests' on a device
+'''
 
 with tempfile.TemporaryDirectory(prefix='ta-', dir='/tmp') as temporary:
     state = Path(temporary).resolve()
@@ -84,6 +100,7 @@ with tempfile.TemporaryDirectory(prefix='ta-', dir='/tmp') as temporary:
                     {'name': 'phone', 'workspace': {'name': 'fleet', 'root': str(state / 'fleet')}})
     droid = project('droid', 'name = "droid"\nandroid { namespace = "com.example" }\n', ANDROID)
     single = project('single', 'name = "single"\nios { bundleId = "com.example.one" }\n', SINGLE)
+    tested = project('tested', 'name = "tested"\nandroid { namespace = "com.example.tested" }\n', TESTED)
 
     package = state / 'crates/plugins/fixtures/elide'
     shutil.copytree(root / 'plugin', package, ignore=shutil.ignore_patterns('config.json', 'tern.d.luau'))
@@ -261,6 +278,15 @@ else:
             assert not picker(), picker()
             settle(terminal)
             print('PASS: a project with one application runs without a picker', flush=True)
+
+            # An application and its declared test APK: Elide runs the application without asking,
+            # so Run does not ask either.
+            terminal = run_in(tested)
+            assert wait(lambda: runs(), 30, 'an application beside its test APK did not run') == [
+                '--surface=screen --device=PHONE1'], runs()
+            assert not picker(), picker()
+            settle(terminal)
+            print('PASS: an application beside its test APK runs without a picker', flush=True)
             assert 'plugin style sheet has errors' not in (out / 'tern.log').read_text()
         finally:
             subprocess.run(['pkill', '-f', str(fake_runtime)])
