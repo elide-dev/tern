@@ -324,23 +324,87 @@ function M.closed(cx, display)
     if not running then
       return
     end
-    current
-      :pick({
-        placeholder = "Simulator " .. running.name .. " is still running",
-        icon = "smartphone",
-        items = {
-          { label = "Stop simulator " .. running.name, value = "stop", icon = "stop" },
-          { label = "Keep the simulator running", value = "keep", icon = "play" },
-        },
-      })
-      :next(function(item, err, fresh)
-        if fresh and item and item.value == "stop" then
-          stop(fresh, nil, running)
-        elseif fresh and err then
-          fresh:toast("error", err)
-        end
-      end)
+    hooks.offer_close(
+      current,
+      "Simulator " .. running.name,
+      "Stop simulator " .. running.name,
+      "Keep the simulator running",
+      function(fresh)
+        stop(fresh, nil, running)
+      end
+    )
   end, function() end)
+end
+
+-- Elide runs an iOS application on the one booted simulator, whatever runs there, so a Run
+-- names its simulator when a simulator another tab's device pane shows (`hooks.held`) is booted:
+-- the one other booted simulator (`--device`), a choice between several, or else the project's
+-- own (`--simulator`). Calls `done(cx, args)` once with the arguments for `elide run`, empty when
+-- nothing needs naming, or false when the user cancelled. `app` is the application chosen to run
+-- in `root`, nil when there was no choice; a project that names no iOS keeps Elide's choice.
+function M.run_device(cx, root, app, done)
+  -- The Run opens in the tab on screen.
+  local tab = hooks.screen_tab(cx)
+  local elsewhere = false
+  for _, display in hooks.held(cx, tab) do
+    elsewhere = elsewhere or display.ios
+  end
+  local named = app and app.platform == "ios"
+  if not app then
+    local read, manifest = pcall(tern.fs.read, root .. "/elide.pkl", 1048576)
+    named = read and string.find(string.lower(manifest), "ios", 1, true) ~= nil
+  end
+  if not elsewhere or not named then
+    done(cx, {})
+    return
+  end
+  call(cx, nil, "list", {}, function(current, value)
+    local taken = hooks.held(current, tab)
+    local free, busy = {}, false
+    for _, simulator in value.simulators or {} do
+      if simulator.state == "Booted" then
+        if taken["ios:" .. simulator.udid] then
+          busy = true
+        else
+          table.insert(free, simulator)
+        end
+      end
+    end
+    if not busy then
+      done(current, {})
+    elseif #free == 0 then
+      done(current, { "--simulator" })
+    elseif #free == 1 then
+      done(current, { "--device=" .. free[1].udid })
+    else
+      local items = {}
+      for _, simulator in free do
+        table.insert(
+          items,
+          { label = simulator.name, detail = simulator.runtime, value = "--device=" .. simulator.udid }
+        )
+      end
+      table.insert(items, { label = "The project's simulator", value = "--simulator" })
+      current
+        :pick({ placeholder = "Run on which simulator?", icon = "smartphone", action = "run", items = items })
+        :next(function(item, err, fresh)
+          if not fresh then
+            return
+          end
+          if item then
+            done(fresh, { item.value })
+            return
+          end
+          if err then
+            fresh:toast("error", err)
+          end
+          done(fresh, false)
+        end)
+    end
+  end, function(current)
+    -- Without the list, Elide chooses as it would outside Tern.
+    done(current, {})
+  end)
 end
 
 -- Elide writes one marker per simulator it selects for a run in a Tern pane

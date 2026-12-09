@@ -211,6 +211,10 @@ test-workspace: build
 test-run-apps: broker
 	python3 -u tests/run_apps.py
 
+.PHONY: test-device-tabs
+test-device-tabs: broker
+	python3 -u tests/device_tabs.py
+
 .PHONY: test-install
 test-install:
 	python3 tests/install.py

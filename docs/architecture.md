@@ -316,20 +316,25 @@ records the pending launch before splitting and finishes it from the new pane's 
 event (recording it, closing the replaced panes). The pane replaces an open
 Compose preview (the `elide.compose` block, or the live page browser pane that replaced it; the
 current tab's first), else the manager it was
-chosen in; showing a device that already has a pane swaps that pane into the place. **Start** opens
+chosen in; showing a device that already has a pane swaps that pane into the place. A device
+pane takes the focus only when its tab is the one on screen (the focused pane's): the split and
+swap pass `{ focus = false }` and `cx.layout:focus` is skipped otherwise, since revealing a
+pane in another tab switches to that tab. **Start** opens
 `display --name NAME --start` (with the manager's `--sdk`, `--root` and `--runtime`), so the
 pane appears before the emulator does. Run opens its page first: `android.run_device` plans
 the device (`--emulator` for the project's AVD, which Elide adopts and waits for; a stopped one
 is started with `start --held` first, which returns once the emulator holds the AVD's
 `hardware-qemu.ini.lock`, about a second and well before adb lists it: Elide adopts an emulator
 holding the AVD rather than booting its own copy, and the device pane finds it by name;
-`--device=SERIAL` after `wait` otherwise).
+`--device=SERIAL` after `wait` otherwise). Devices whose recorded pane lies outside the tab on
+screen (`held`, parked panes included) are left out of that plan; the project's AVD held so
+gets a Cancel-first question instead of being adopted.
 `android.follow` records the pane ids before the page's split; the page's pane (or its
 `pane_created`, when the split aborted the hook) is then polled every 500 ms with
 `cx.session:surface`. The Run page keys its progress bar `program` (`main.activity.program`)
 once a build in its stream finished successfully: an Android `elide run` builds the APK, then
 deploys in a second build. The device pane then opens beside the editor the Run acted on, in
-the place of a Compose preview in its tab, closing every open one. The page itself opens right
+the place of a Compose preview in its tab, closing the other previews in that tab. The page itself opens right
 of the workspace's bottom terminal (the toolbar hands actions that terminal), else right of the
 editor. A page showing its summary (`main.activity.summary`) ended without a finished build,
 and so did a pane that closed or
@@ -348,7 +353,8 @@ directory every second (`android.watch_started`) and claims the markers naming o
 it runs `list` (through the marker's SDK unless `android_sdk` is configured) every 2 s, up to 30
 times, until that AVD has a serial and advertises a display, or that phone is listed in state
 `device` (an `unauthorized` one waits for the user to allow USB debugging), then shows it beside
-that pane as Run's is (a pane already showing it is moved there; a phone is mirrored over that
+that pane as Run's is (a pane already showing it in that tab is swapped into place; one in another
+tab stays there, with a toast, since that tab's work owns it; a phone is mirrored over that
 SDK's adb); a failing `list` says so in a toast. A marker no window claims within 120 s is
 deleted. An emulator with a window of its own or started by another tool without a token gRPC
 endpoint gets no pane.
@@ -356,7 +362,8 @@ Display panes are recorded per AVD name or physical serial (pane, name, serial) 
 plugin kv under the window's key, so a reload still knows them; panes are matched by
 the title the display sets (`NAME`, `SERIAL`, then `NAME · SERIAL`), and a saved id whose pane
 now carries another title is dropped. On `pane_closed` for an emulator's pane, the plugin
-runs `list` and, if that AVD still runs, offers to stop it. No plugin code closes display
+runs `list` and, if that AVD still runs, offers to stop it; the last answer, kept in plugin kv
+(`devices:close-choice`, shared with simulators), is listed first and checked. No plugin code closes display
 panes. The manager uses quiet icon-only `ui.button`s with tooltips; below the list one line
 counts virtual devices (and running ones) and connected physical devices, or says how a phone
 appears. Other text shows only for warnings and errors.
@@ -365,10 +372,15 @@ appears. Other text shows only for warnings and errors.
 
 `plugin/lib/ios.luau` adds an iOS section to the device manager canvas `android.luau` owns
 (`M.install` hands it the manager's `button`, `device_row`, `render`, `alive`, `show`,
-`entries`, `frame_style` and `local_host`), its five palette commands, and the stop offer when a
+`simulator_pane`, `screen_tab`, `held`, `offer_close`, `entries`, `frame_style` and
+`local_host`), its five palette commands, and the stop offer when a
 simulator pane closes. Its `list` runs beside the Android one, so a missing Android SDK leaves
 it working. Display panes go through `android.luau`'s `show` with `{ ios, udid, name, start }`,
-recorded under `ios:<UDID>` and matched by the title `NAME · <8 UDID digits>`.
+recorded under `ios:<UDID>` and matched by the title `NAME · <8 UDID digits>`. A run's simulator
+takes the place of a simulator pane in the run's tab only. Elide runs an iOS app on the one
+booted simulator whatever it shows, so `ios.run_device` names the device for Run when a held
+simulator is booted: the one other booted simulator (`--device=<UDID>`), a picker between
+several, or `--simulator` (the project's own).
 
 `ios/main.ts` (`dist/elide-tern-ios`) wraps `xcrun simctl` (`ios/simctl.ts`): list, runtimes,
 create, boot with `bootstatus -b`, shutdown, delete, the device type's framebuffer-mask PDF

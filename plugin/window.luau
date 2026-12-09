@@ -368,14 +368,19 @@ end
 -- Run: the Run page for the project, right of the workspace's bottom terminal (`bottom`) when it
 -- is open, else right of `target`. A project with several applications first asks which one runs.
 -- An Android project first gets its device plan and deploys with `--device` or `--emulator` (the
--- embedded emulator Tern starts), so Elide starts no emulator of its own. The page opens first and
--- shows the build; once the build is done, the device pane opens beside the editor (`target`), in
--- the place of the open Compose previews.
+-- embedded emulator Tern starts), so Elide starts no emulator of its own. An iOS run names its
+-- simulator when another tab shows one (`ios.run_device`). The page opens first and shows the
+-- build; once the build is done, the device pane opens beside the editor (`target`), in the place
+-- of the open Compose previews.
 local function run_project(cx, context, target, opened, bottom)
   local below = bottom or target
-  -- The Run page of a project that deploys to no Android device, for `app` when one was chosen.
-  local function open(current, app)
-    local options = app and { args = { app.artifact } } or nil
+  -- The Run page of a project that deploys to no Android device, for `app` when one was chosen;
+  -- `args` choose its device.
+  local function open(current, app, args)
+    if app then
+      table.insert(args, app.artifact)
+    end
+    local options = if #args > 0 then { args = args } else nil
     local pane = runtime_action(current, context, "run", below, opened, options)
     if pane ~= false then
       opened(current, pane)
@@ -385,15 +390,21 @@ local function run_project(cx, context, target, opened, bottom)
     local config = current.hosts:current().kind == "local" and configuration()
     if not config then
       -- `runtime_action` says what is missing.
-      open(current, nil)
+      open(current, nil, {})
       return
     end
     apps.choose(current, runtime_path(config), context.root, function(fresh, app)
       if app == false then
         opened(fresh, nil)
-      else
-        open(fresh, app)
+        return
       end
+      ios.run_device(fresh, context.root, app, function(chosen, args)
+        if args == false then
+          opened(chosen, nil)
+        else
+          open(chosen, app, args)
+        end
+      end)
     end)
   end
   if not android.declared(context.root) then
