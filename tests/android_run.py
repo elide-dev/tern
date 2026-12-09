@@ -1,7 +1,9 @@
 """An Elide run in an Android project, in real Tern with the Elide plugin: new shells name the
-plugin's helper as Elide's emulator launcher, so the emulator starts without a window and the helper
-announces the start; the plugin opens that device's pane beside the terminal, even though the run
-goes through a wrapper script no command-line match would recognize."""
+plugin's helper as Elide's emulator launcher, so the emulator starts without a window, and Elide
+announces the emulator it settled on; the plugin opens that device's pane beside the terminal, even
+though the run goes through a wrapper script no command-line match would recognize. A second run,
+on the emulator already running, opens its pane again, and a run on a connected phone (the
+emulator reached over TCP) opens that phone's mirrored pane."""
 import argparse
 import json
 import os
@@ -40,6 +42,7 @@ def ps():
 
 listed = helper_json('list', '--root', str(project), '--runtime', runtime)
 avd = listed['project']['avd']
+adb = str(Path(listed['sdk']) / 'platform-tools' / 'adb')
 if any(entry['name'] == avd and entry.get('serial') for entry in listed.get('avds', [])):
     subprocess.run([helper, 'stop', '--name', avd], check=True, timeout=120)
 
@@ -98,6 +101,18 @@ with tempfile.TemporaryDirectory(prefix='tar-', dir='/tmp') as temporary:
             ctl('carly', 'close')
             return json.loads(line[len(marker):])
 
+        def keep(offer, label):
+            """Answers the plugin's offer to stop a device whose pane closed (its first item,
+            `offer`) with `label` instead. Until answered, the offer has the keyboard."""
+            def selected():
+                return (ctl('state').get('picker') or {}).get('selected')
+            wait(lambda: selected() == offer, 60, 'no offer: ' + offer)
+            ctl('key', 'ArrowDown')
+            wait(lambda: selected() == label, 10, 'the offer has no item: ' + label)
+            ctl('key', 'Enter')
+            wait(lambda: not ctl('state').get('picker'), 10, 'the offer stayed open')
+
+        phone = None
         try:
             wait(socket.exists)
             # The window's first shell takes a moment to reach its prompt.
@@ -107,12 +122,16 @@ with tempfile.TemporaryDirectory(prefix='tar-', dir='/tmp') as temporary:
             ctl('run', 'printenv ELIDE_ANDROID_EMULATOR_LAUNCHER > ' + shlex.quote(str(launcher)))
             wait(lambda: launcher.exists() and launcher.read_text().strip(), what='printenv wrote nothing')
             named_launcher = json.loads(launcher.read_text())
-            assert named_launcher[:4] == [helper, 'start', '--held', '--announce'] and named_launcher[5:] == ['--name'] \
-                and named_launcher[4].endswith('/android/started'), named_launcher
+            assert named_launcher == [helper, 'start', '--held', '--name'], named_launcher
+            announce = state / 'announce'
+            ctl('run', 'printenv ELIDE_ANDROID_EMULATOR_ANNOUNCE > ' + shlex.quote(str(announce)))
+            wait(lambda: announce.exists() and announce.read_text().strip(), what='printenv wrote nothing')
+            assert announce.read_text().strip().endswith('/android/started'), announce.read_text()
             # 2. A run through a wrapper boots the emulator through it and its Run block names the device.
+            # `--emulator` takes the project's AVD even beside other running emulators.
             terminal = lua('cx.session:focused()')
             wrapper = state / 'run.sh'
-            wrapper.write_text('#!/bin/sh\nexec ' + shlex.join([runtime, 'run']) + '\n')
+            wrapper.write_text('#!/bin/sh\nexec ' + shlex.join([runtime, 'run', '--emulator']) + '\n')
             wrapper.chmod(0o755)
             ctl('run', shlex.quote(str(wrapper)))
             prefix = avd + ' · emulator-'
@@ -142,9 +161,49 @@ with tempfile.TemporaryDirectory(prefix='tar-', dir='/tmp') as temporary:
                  'the run did not stop')
             wait(lambda: any('Stopped' in node.get('text', '') for node in nodes('[data-role="run-status"]')), 30,
                  'the Run block did not say Stopped')
+            # 6. With its pane closed and the emulator kept running, a second run adopts that
+            # emulator and opens its pane again.
+            lua('cx.layout:close(' + str(device) + ')')
+            wait(lambda: not display(), 30, 'the device pane did not close')
+            keep('Stop emulator ' + avd, 'Keep the emulator running')
+            lua('cx.layout:focus(' + str(terminal) + ')')
+            ctl('run', shlex.quote(str(wrapper)))
+            wait(display, 600, 'no device pane for the running ' + serial)
+            assert [row for row in ps() if 'qemu-system' in row and '-avd ' + avd in row] == [emulator], \
+                'the second run started another emulator'
+            # The device pane took the focus again, and its keys go to the device.
+            lua('cx.layout:focus(' + str(terminal) + ')')
+            ctl('key', 'ctrl+c')
+            wait(lambda: not any('--progress=json' in row and runtime in row for row in ps()), 60,
+                 'the second run did not stop')
+            # 7. A run on a connected phone opens its mirrored pane too. The emulator reached over
+            # TCP is a physical device to adb, Elide and the plugin alike: serial HOST:PORT, no AVD.
+            phone = '127.0.0.1:' + str(int(serial.removeprefix('emulator-')) + 1)
+            connected = subprocess.run([adb, 'connect', phone], capture_output=True, text=True, timeout=30)
+            assert 'connected to ' + phone in connected.stdout, connected.stdout + connected.stderr
+            on_phone = state / 'run-phone.sh'
+            on_phone.write_text('#!/bin/sh\nexec ' + shlex.join([runtime, 'run', '--device=' + phone]) + '\n')
+            on_phone.chmod(0o755)
+            lua('cx.layout:focus(' + str(terminal) + ')')
+            ctl('run', shlex.quote(str(on_phone)))
+
+            def mirrored():
+                return any('elide-tern-android display' in row and '--serial ' + phone in row for row in ps())
+            wait(mirrored, 600, 'no device pane for the phone ' + phone)
+            assert not any('qemu-system' in row and '-avd ' + avd in row for row in ps()
+                           if row != emulator), 'the phone run started an emulator'
+            titles = 'local t = {} for _, p in cx.session:panes() do table.insert(t, p.title or "") end return t'
+            # The display titles its pane after the phone (`NAME · SERIAL`) once it shows the screen.
+            wait(lambda: any(title == phone or title.endswith(' · ' + phone)
+                             for title in lua('(function() ' + titles + ' end)()')), 120,
+                 'the device pane did not show ' + phone)
+            time.sleep(5)
+            phone_shot = ctl('shot', 'android-run-phone')
+            ctl('key', 'ctrl+c')
             print('PASS: launcher named in new shells, emulator without a window, device on the run page, '
-                  'device pane opened', flush=True)
-            print('Shot:', shot.get('path') or out)
+                  'device pane opened, opened again for the running emulator, and mirrored for a phone',
+                  flush=True)
+            print('Shot:', shot.get('path') or out, phone_shot.get('path') or out)
         finally:
             for process in [server, daemon]:
                 process.terminate()
@@ -153,4 +212,6 @@ with tempfile.TemporaryDirectory(prefix='tar-', dir='/tmp') as temporary:
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait()
+            if phone:
+                subprocess.run([adb, 'disconnect', phone], capture_output=True, timeout=30)
             subprocess.run([helper, 'stop', '--name', avd], timeout=120)

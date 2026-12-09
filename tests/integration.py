@@ -35,6 +35,9 @@ with tempfile.TemporaryDirectory(prefix='w3-', dir='/tmp') as temporary:
     outside = base / 'outside.txt'; outside.write_text('outside\n')
     unvisited = base / 'unvisited'; unvisited.mkdir()
     (unvisited / 'elide.pkl').write_text('amends "elide:project.pkl"\nname = "unvisited"\n')
+    wsp = base / 'wsp'; (wsp / 'app').mkdir(parents=True); (wsp / 'nomanifest').mkdir()
+    (wsp / 'elide.pkl').write_text('amends "elide:project.pkl"\n\nname = "ws-smoke"\n\nworkspace {\n  members {\n    "app"\n  }\n}\n')
+    (wsp / 'app/elide.pkl').write_text('amends "elide:project.pkl"\n\nname = "ws-app"\n')
     state = base / 'state'; (state / 'config').mkdir(parents=True)
     package = state / 'crates/plugins/fixtures/elide'
     shutil.copytree(ROOT / 'plugin', package, ignore=shutil.ignore_patterns('config.json', 'tern.d.luau'))
@@ -106,6 +109,7 @@ with tempfile.TemporaryDirectory(prefix='w3-', dir='/tmp') as temporary:
         ctl('plugins', 'run', 'plugin.elide.project')
         menu = wait(lambda: (lambda t: t if 'Run tests' in t else None)(tree('#pick')), 30) or tree('#pick')
         check('menu hides test runs before any run', 'Run tests' in menu and 'View test runs' not in menu, menu)
+        check('menu offers project info', 'Project info' in menu, menu)
         ctl('key', 'Escape')
         # `ctl state` reports Tern's own title; the drawn tab carries the formatter's.
         check('tab title from project', wait(lambda: any((n.get('title') or '').startswith('tapp ') for n in ctl('tree', '[role=tab]').get('nodes', [])), 20),
@@ -272,6 +276,36 @@ with tempfile.TemporaryDirectory(prefix='w3-', dir='/tmp') as temporary:
             return next((line for line in listing.splitlines()
                          if line.startswith(runtime + ' --ignore-version toolchain')), None)
         check('toolchain link opens the page', wait(toolchain_process, 30), tree('.toast'))
+        # In a workspace, `elide project info` in a pane draws the runtime's native Project block; a
+        # member's button opens that member's page and elide://tasks the task list, beside the link's
+        # pane. Its own tab: the focused pane may be a page that takes the keys typed into it.
+        command = shlex.join(['/bin/sh', '-c', shlex.join([runtime, 'project', 'info']) + '; sleep 600'])
+        lua('cx.layout:new_tab({ cwd = ' + json.dumps(str(wsp)) + ', command = ' + json.dumps('exec ' + command) + ' })')
+        check('project info draws the native block', wait(lambda: 'ws-smoke' in tree('[data-role="info-heading"]'), 120),
+              tree('.sf-main'))
+        check('the block lists the member', 'ws-app' in tree('[data-role="info-member"]'), tree('[data-role="info-members"]'))
+        ctl('click', '[data-role="info-member-open"]')
+        if wait(lambda: 'wsp' in tree('#pick'), 10):
+            ctl('key', 'Enter')
+        def project_process():
+            listing = subprocess.run(['ps', '-axo', 'args'], capture_output=True, text=True).stdout
+            return next((line for line in listing.splitlines()
+                         if line.startswith(runtime + ' --ignore-version project info')), None)
+        check("member button opens the member's page",
+              wait(project_process, 60) and wait(lambda: 'ws-app' in tree('[data-role="info-heading"]'), 60),
+              tree('[data-role="info-heading"]'))
+        ctl('open-url', 'elide://tasks?root=' + str(wsp))
+        if wait(lambda: 'wsp' in tree('#pick'), 10):
+            ctl('key', 'Enter')
+        def tasks_process():
+            listing = subprocess.run(['ps', '-axo', 'args'], capture_output=True, text=True).stdout
+            return next((line for line in listing.splitlines()
+                         if line.startswith(runtime + ' --ignore-version build') and line.endswith(' --inspect')), None)
+        check('tasks link opens the task list', wait(tasks_process, 30), tree('.toast'))
+        check('member outside the root rejected',
+              toast_after('elide://project?root=' + str(wsp) + '&path=' + str(base / 'unvisited'), 'malformed'), tree('.toast'))
+        check('member without manifest rejected',
+              toast_after('elide://project?root=' + str(wsp) + '&path=' + str(wsp / 'nomanifest'), 'no elide.pkl'), tree('.toast'))
         ctl('shot', 'routes')
     finally:
         ctl('quit')

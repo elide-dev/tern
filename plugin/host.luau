@@ -349,9 +349,10 @@ tern.on("pane_exited", function(ev)
   end
 end)
 
--- New shells name this plugin's helper as Elide's emulator launcher (ELIDE_ANDROID_EMULATOR_LAUNCHER):
--- an Elide command that boots an emulator there gets one without a window, and the helper leaves a
--- marker naming the AVD and the pane (`--announce`), from which the window opens its device pane.
+-- New shells name this plugin's helper as Elide's emulator launcher (ELIDE_ANDROID_EMULATOR_LAUNCHER),
+-- so an Elide command that boots an emulator gets one without a window, and a directory
+-- (ELIDE_ANDROID_EMULATOR_ANNOUNCE) where Elide leaves a marker naming the emulator it settled on,
+-- started or already running, and the pane, from which the window opens its device pane.
 -- With the iOS helper present they also name a directory (ELIDE_IOS_SIMULATOR_ANNOUNCE) where an
 -- Elide run leaves a marker naming the simulator it selected and the pane, from which the window
 -- opens that simulator's pane.
@@ -369,8 +370,8 @@ tern.on("spawn", function(spec)
   end
   local android, ios = helper("android"), helper("ios")
   if android then
-    spec.env.ELIDE_ANDROID_EMULATOR_LAUNCHER =
-      tern.json.encode({ android, "start", "--held", "--announce", tern.plugin.data .. "/android/started", "--name" })
+    spec.env.ELIDE_ANDROID_EMULATOR_LAUNCHER = tern.json.encode({ android, "start", "--held", "--name" })
+    spec.env.ELIDE_ANDROID_EMULATOR_ANNOUNCE = tern.plugin.data .. "/android/started"
   end
   if ios then
     spec.env.ELIDE_IOS_SIMULATOR_ANNOUNCE = tern.plugin.data .. "/ios/started"
