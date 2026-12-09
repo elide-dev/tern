@@ -291,8 +291,8 @@ off on the device. Unauthorized or offline devices are listed without **Show**.
 
 When an emulator's pane closes, through its Close button or Tern's, Tern asks whether to
 stop the emulator too, unless it already stopped; **Keep the emulator running** or Escape leaves it
-running. **Stop** terminates only the selected emulator; its pane then closes, as does a
-mirror whose device disconnects.
+running. The answer you gave last is listed first. **Stop** terminates only the selected
+emulator; its pane then closes, as does a mirror whose device disconnects.
 Emulators started elsewhere (for example by Android Studio) expose no token-authenticated
 gRPC endpoint and cannot be shown: stop them, then start them from Tern. Audio plays on the
 host. On macOS, start uses host GPU rendering (`-gpu host`).
@@ -359,7 +359,8 @@ Clicks and drags are touches, Alt+drag is a two-finger pinch, and the wheel beco
 Command, since a Mac's Cmd shortcuts never reach a terminal pane (Ctrl+A selects all, Ctrl+V
 pastes). Characters the keyboard has no key for and pasted text go through the simulator's
 pasteboard. The bar holds Home, App Switcher, Lock, the volume keys and both rotations. Closing
-the pane asks whether to stop the simulator.
+the pane asks whether to stop the simulator, with the last answer (for a simulator or an
+emulator) listed first.
 
 The screen and input come from `dist/elide-tern-ios-screen`, a Swift helper over Xcode's
 private CoreSimulator and SimulatorKit frameworks (adapted from
@@ -535,11 +536,16 @@ before its device is prepared. Run `lua tests/apps.lua` for the listing's unit t
 In an Android project, Run first picks the device: the only attached one; with none, the
 project's AVD, started headless (created from the project when missing; the Run page opens
 as soon as the emulator holds the AVD, about a second, and Elide adopts it); with several, the project's AVD if it runs,
-else a picker. In a workspace with several Android projects, Run first asks which one to run,
+else a picker. A device whose pane is in another tab is left out, since another task is using
+it there. If that device is the project's own emulator, Run asks before deploying to it, with
+**Cancel** listed first. An iOS Run does the same: when another tab shows a booted simulator,
+Run passes the remaining booted simulator (`--device=<UDID>`), asks when there are several, or
+else uses the project's own simulator (`--simulator`). In a workspace with several Android
+projects, Run first asks which one to run,
 listing the last one chosen first. The Run page opens first and shows the build while the
 emulator boots; once the build is done, the emulator's device pane
-opens beside the editor, in the place of a Compose preview in that tab, and every open Compose
-preview closes. A failed build shows no device pane. The project's AVD deploys with
+opens beside the editor, in the place of a Compose preview in that tab, and the Compose previews
+in that tab close. A failed build shows no device pane. The project's AVD deploys with
 `--emulator`, so Elide waits for the emulator Tern started; any other device with
 `--device=<serial>`. Elide never opens an emulator window of its own. Runtimes without the Run
 page show the device pane a few seconds after their output starts. Run
@@ -550,12 +556,15 @@ names the plugin's helper in `ELIDE_ANDROID_EMULATOR_LAUNCHER`, so any Elide com
 boots an emulator (a typed run, a wrapper script, `elide build android-emulator`) starts it without
 a window, and names a directory in `ELIDE_ANDROID_EMULATOR_ANNOUNCE` where Elide tells the plugin
 which device it settled on, an emulator booted or already running or a connected phone, and which
-pane asked; that device's pane opens beside it and takes focus once the emulator shows a display or
-the phone's screen is mirrored. Shells opened before the plugin loaded keep Elide's own emulator
-window.
+pane asked; that device's pane opens beside it once the emulator shows a display or the phone's
+screen is mirrored. It takes focus only when that tab is on screen: a run in another tab, such as
+an agent's, never switches tabs. Elide still picks the device for these runs. If it picks a
+device that another tab shows, the device's pane stays in that tab and a notice says so.
+Shells opened before the plugin loaded keep Elide's own emulator window.
 Run `make test-android-run RUNTIME=/path/to/elide
 ANDROID_PROJECT=/path/to/android-project` for this in an isolated window (a Tern window, not
-`tern serve`, whose shells run no `spawn` hook).
+`tern serve`, whose shells run no `spawn` hook), and `make test-device-tabs` for the device panes
+across tabs and the stop offer, with stand-in runtime and helper.
 
 `elide://source`, `elide://debug`, `elide://tests` and `elide://help` links open a source line (in the
 [source editor](#source-editor) for project sources), the debugger, project test runs or a help topic. Elide prints them; any program can, as OSC 8 hyperlinks.

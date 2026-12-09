@@ -559,31 +559,58 @@ local function displays_key(cx)
   return DISPLAYS .. ":" .. cx:window_key()
 end
 
--- An open iOS simulator display, preferably in `near`'s tab: the pane a run's simulator takes the
--- place of, so runs reuse one simulator pane rather than opening one per simulator. A display is
--- recorded in `displays`, or (after a plugin reload) titled `NAME · <first 8 of the UDID>`.
+-- The tab on screen: the focused pane's.
+local function screen_tab(cx)
+  local focused = cx.session:focused()
+  return focused and cx.session:tab_of(focused)
+end
+
+-- Whether `pane` is in the tab on screen. Only there does a device pane take the focus: focusing
+-- a pane in another tab switches to that tab, away from what the user is doing.
+local function on_screen(cx, pane)
+  local tab = screen_tab(cx)
+  return tab ~= nil and cx.session:tab_of(pane) == tab
+end
+
+-- The devices an open device pane outside `tab` shows (parked ones included), by `display_key`:
+-- they belong to that tab's work, so a Run from `tab` leaves them alone.
+local function held(cx, tab)
+  local found = {}
+  for id, display in displays do
+    local info = cx.session:pane(display.pane)
+    if info and info.exited == nil and info.tab ~= tab then
+      found[id] = display
+    end
+  end
+  return found
+end
+
+-- The open iOS simulator display in `near`'s tab: the pane a run's simulator takes the place of,
+-- so runs reuse one simulator pane rather than opening one per simulator. One in another tab
+-- belongs to that tab's work. A display is recorded in `displays`, or (after a plugin reload)
+-- titled `NAME · <first 8 of the UDID>`.
 local function simulator_pane(cx, near)
+  local tab = near and cx.session:pane(near) and cx.session:tab_of(near)
+  if not tab then
+    return nil
+  end
   local recorded = {}
   for _, known in displays do
     if known.ios then
       recorded[known.pane] = true
     end
   end
-  local tab = near and cx.session:pane(near) and cx.session:tab_of(near)
-  local found
   for _, info in cx.session:panes() do
     local titled = type(info.title) == "string" and string.find(info.title, " · %x%x%x%x%x%x%x%x$") ~= nil
-    if info.kind == "agent" and info.exited == nil and (recorded[info.pane] or titled) then
-      if tab and info.tab == tab then
-        return info.pane
-      end
-      found = found or info.pane
+    if info.kind == "agent" and info.exited == nil and info.tab == tab and (recorded[info.pane] or titled) then
+      return info.pane
     end
   end
-  return found
+  return nil
 end
 
--- Records `device`'s pane, closes the panes it replaces (`closing`) and focuses it.
+-- Records `device`'s pane, closes the panes it replaces (`closing`) and focuses it when its tab is
+-- on screen.
 local function finish(cx, device, pane, closing)
   displays[display_key(device)] = {
     pane = pane,
@@ -599,7 +626,9 @@ local function finish(cx, device, pane, closing)
       cx.layout:close(closed)
     end
   end
-  cx.layout:focus(pane)
+  if on_screen(cx, pane) then
+    cx.layout:focus(pane)
+  end
 end
 
 -- The device pane being launched: { device, closing, before = pane ids before the split, expires }.
@@ -622,9 +651,11 @@ end
 -- its emulator's gRPC endpoint, one with `start` is started there first, with its progress; a
 -- physical device (`physical`) is mirrored over adb. The pane takes the place of an open Compose
 -- preview, else of `replace` (the manager it was chosen in); `replace` closes either way. With
--- `previews` it takes the place of one in `target`'s tab only, and every open Compose preview
--- closes. Without a place it opens beside `target` when given, else beside the focused pane.
--- `context` is the manager's project, whose SDK a start uses.
+-- `previews` (a run's device) it takes the place of one in `target`'s tab only, and every open
+-- Compose preview in that tab closes; a device another tab already shows stays there. Without a
+-- place it opens beside `target` when given, else beside the focused pane. Nothing switches tabs:
+-- the pane takes the focus only in the tab on screen. `context` is the manager's project, whose
+-- SDK a start uses.
 local function show(cx, device, replace, context, target, previews)
   if not device.ios and not device.serial and not device.start then
     return
@@ -642,7 +673,7 @@ local function show(cx, device, replace, context, target, previews)
   end
   if previews then
     for _, info in cx.session:panes() do
-      if is_preview(info) then
+      if is_preview(info) and info.tab == tab then
         table.insert(closing, info.pane)
       end
     end
@@ -660,6 +691,15 @@ local function show(cx, device, replace, context, target, previews)
       end
     end
   end
+  if pane and tab and cx.session:tab_of(pane) ~= tab then
+    -- The run deployed to a device another tab shows: that tab's work keeps its pane.
+    cx:toast(
+      "info",
+      (device.name or device.serial) .. " is shown in another tab.",
+      "This run installed its app there; the device's view stays in that tab."
+    )
+    return
+  end
   -- A view that could not open its device says so in its title (android/display.ts): a new one
   -- takes its place.
   local label = if device.ios then ios.title(device) elseif device.physical then device.serial else device.name
@@ -671,10 +711,7 @@ local function show(cx, device, replace, context, target, previews)
   end
   if pane then
     if place and place ~= pane then
-      cx.layout:move(pane, place, "swap")
-    elseif target and cx.session:pane(target) and cx.session:tab_of(pane) ~= cx.session:tab_of(target) then
-      -- A device shown in another tab comes into the workspace.
-      cx.layout:move(pane, target, "right")
+      cx.layout:move(pane, place, "swap", { focus = on_screen(cx, place) })
     end
     finish(cx, device, pane, closing)
     return
@@ -725,13 +762,43 @@ local function show(cx, device, replace, context, target, previews)
   end
   launching = { device = device, closing = closing, before = before, expires = os.clock() + 10 }
   local beside = place or (target and cx.session:pane(target) and target) or cx.session:focused()
-  local pane = if beside then cx.layout:split(beside, "right", spec, { focus = true }) else cx.layout:new_tab(spec)
+  local pane = if beside
+    then cx.layout:split(beside, "right", spec, { focus = on_screen(cx, beside) })
+    else cx.layout:new_tab(spec)
   if pane then
     launched(cx, pane)
   elseif launching then
     launching = nil
     cx:toast("error", "Could not open " .. (device.name or device.serial) .. ".")
   end
+end
+
+-- The answer given last to "stop the device whose pane closed?", offered first the next time,
+-- for emulators and simulators alike.
+local CLOSE_CHOICE = "devices:close-choice"
+
+-- Asks whether to stop a device whose pane closed (`what`, as "Emulator Pixel"): `stop_label` or
+-- `keep_label`, the last answer first and checked. `stop(cx)` stops it.
+local function offer_close(cx, what, stop_label, keep_label, stop)
+  local last = tern.kv.get(CLOSE_CHOICE)
+  local items = {
+    { label = stop_label, value = "stop", icon = "stop", current = last == "stop" },
+    { label = keep_label, value = "keep", icon = "play", current = last == "keep" },
+  }
+  if last == "keep" then
+    items = { items[2], items[1] }
+  end
+  cx:pick({ placeholder = what .. " is still running", icon = "smartphone", items = items })
+    :next(function(item, err, fresh)
+      if item then
+        tern.kv.set(CLOSE_CHOICE, item.value)
+      end
+      if fresh and item and item.value == "stop" then
+        stop(fresh)
+      elseif fresh and err then
+        fresh:toast("error", err)
+      end
+    end)
 end
 
 -- Asks whether to stop the emulator whose pane closed, unless it is not running.
@@ -747,28 +814,15 @@ local function offer_stop(cx, name)
     if not serial then
       return
     end
-    current
-      :pick({
-        -- An AVD is often named after its app: the prompt says it is the emulator.
-        placeholder = "Emulator " .. name .. " is still running",
-        icon = "smartphone",
-        items = {
-          { label = "Stop emulator " .. name, value = "stop", icon = "stop" },
-          { label = "Keep the emulator running", value = "keep", icon = "play" },
-        },
-      })
-      :next(function(item, err, fresh)
-        if fresh and item and item.value == "stop" then
-          request(fresh, state, "stop", { "--name", name, "--serial", serial }, function(done, result)
-            done:toast("info", result.message or ("Stopped " .. name .. "."))
-            for _, entry in entries do
-              refresh(done, entry)
-            end
-          end)
-        elseif fresh and err then
-          fresh:toast("error", err)
+    -- An AVD is often named after its app: the prompt says it is the emulator.
+    offer_close(current, "Emulator " .. name, "Stop emulator " .. name, "Keep the emulator running", function(fresh)
+      request(fresh, state, "stop", { "--name", name, "--serial", serial }, function(done, result)
+        done:toast("info", result.message or ("Stopped " .. name .. "."))
+        for _, entry in entries do
+          refresh(done, entry)
         end
       end)
+    end)
   end)
 end
 
@@ -939,7 +993,9 @@ end
 -- Prepares the device an Android project's Run deploys to, by Elide's own choice of device but
 -- inside Tern: one attached device (a running emulator or a phone) is used; none starts the
 -- project's AVD for the embedded emulator, creating it from the project when missing; several
--- prefer the project's AVD, else ask. A workspace with several Android projects first asks which
+-- prefer the project's AVD, else ask. A device whose pane is in another tab (`held`) is not
+-- attached as far as the Run goes: that tab's work uses it; when the project's own emulator is one,
+-- the Run asks before deploying there. A workspace with several Android projects first asks which
 -- one runs, offering the last one chosen there first; a project with several applications then
 -- asks which one (`apps.choose`), before any device starts. Calls `done(cx, plan)` once: `{ root,
 -- args, display? }` (`root` is the chosen project's, `args` select the device and the chosen
@@ -953,6 +1009,8 @@ function M.run_device(cx, context, done)
     done(cx, false)
     return
   end
+  -- The Run opens in the tab on screen.
+  local tab = screen_tab(cx)
   local state = { context = context }
   local function fail(current, message)
     if current then
@@ -1042,19 +1100,50 @@ function M.run_device(cx, context, done)
   -- Chooses among the devices the helper listed (`value`) and reports the plan.
   local function devices(current, value)
     local project = value.project
+    local taken = held(current, tab)
+    -- The project's emulator, running but shown in another tab.
+    local elsewhere
     local candidates = {}
     for _, avd in value.avds or {} do
       if avd.serial then
-        table.insert(
-          candidates,
+        local candidate =
           { name = avd.name, serial = avd.serial, state = avd.state, embeddable = avd.embeddable == true }
-        )
+        if not taken["avd:" .. avd.name] then
+          table.insert(candidates, candidate)
+        elseif avd.name == project.avd then
+          elsewhere = candidate
+        end
       end
     end
     for _, device in value.devices or {} do
-      if device.state == "device" then
+      if device.state == "device" and not taken[device.serial] then
         table.insert(candidates, { name = device.name, serial = device.serial, physical = true })
       end
+    end
+    if #candidates == 0 and elsewhere then
+      current
+        :pick({
+          placeholder = elsewhere.name .. " is shown in another tab",
+          icon = "smartphone",
+          items = {
+            { label = "Cancel", value = "cancel" },
+            { label = "Run on " .. elsewhere.name .. " anyway", value = "run", icon = "play" },
+          },
+        })
+        :next(function(item, err, fresh)
+          if not fresh then
+            return
+          end
+          if item and item.value == "run" then
+            embed(fresh, elsewhere, project.root, project.avd, false)
+            return
+          end
+          if err then
+            fresh:toast("error", err)
+          end
+          done(fresh, false)
+        end)
+      return
     end
     if #candidates == 0 then
       local exists = false
@@ -1114,7 +1203,14 @@ function M.run_device(cx, context, done)
           done(chosen, false)
         elseif app and app.platform ~= "android" then
           -- The project builds for another platform too, and that application was chosen.
-          done(chosen, { root = project.root, context = state.context, args = { app.artifact } })
+          ios.run_device(chosen, project.root, app, function(fresh, args)
+            if args == false then
+              done(fresh, false)
+              return
+            end
+            table.insert(args, app.artifact)
+            done(fresh, { root = project.root, context = state.context, args = args })
+          end)
         else
           state.app = app or nil
           devices(chosen, value)
@@ -1341,6 +1437,9 @@ function M.install(config, path, runtime)
     alive = alive,
     show = show,
     simulator_pane = simulator_pane,
+    screen_tab = screen_tab,
+    held = held,
+    offer_close = offer_close,
     entries = entries,
     frame_style = frame_style,
     local_host = local_host,
