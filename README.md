@@ -10,14 +10,46 @@ sessions share runs and debugger state between views and the built-in agent. SDK
 have broker plumbing; standard client transports and live WebSocket MCP attachment
 remain follow-up work.
 
-## Install the preview
+## Install
 
-macOS Apple Silicon users can install the self-contained
-[preview release](https://github.com/elide-dev/tern/releases), including its matched
-runtime and SDK. See [installation instructions](docs/manual-install.md). To pack one:
-`make build`, then `scripts/package-release.py --runtime <elide distribution> --sdk <embedded
-SDK> --out <dir> --runtime-revision <elide commit>` writes the archive and its `SHA256SUMS`
-(`tests/install.py` installs what it packs).
+On macOS with Apple Silicon, with Tern 0.9.27 or newer and an `elide` on `PATH` whose
+`elide tern --help` lists `repl`, `project` and `debug`:
+
+```sh
+curl -fsSL https://github.com/elide-dev/tern/releases/latest/download/install.sh | sh
+```
+
+For the build of the current `main`, use the nightly installer:
+
+```sh
+curl -fsSL https://github.com/elide-dev/tern/releases/download/nightly/install.sh | sh
+```
+
+The installer downloads that release's `elide-tern-macos-arm64.tar.gz`, checks it against
+`SHA256SUMS` and hands the unpacked package to `tern plugin install --force`; run it again to
+update. The package holds the plugin and its helpers (broker, worker, Android and iOS), not a
+runtime. To install by hand, unpack the archive and run `tern plugin install ./elide`. A linked
+checkout, or the retired `0.1.0-preview.1` bundle, has to be unlinked first
+(`tern plugin unlink elide`); `tern plugin remove elide` uninstalls.
+
+Settings are optional and live in `config.json` in the plugin's data folder
+(`~/Library/Application Support/Tern/plugin-data/elide/`), which updates keep. What this
+document calls `plugin/config.json` is that file for an installed plugin; relative paths in it
+resolve from the plugin directory, so use absolute ones. **Open REPL** is the one feature that
+needs a setting: `sdk`, the directory of an unpacked Elide embedded SDK for your Elide version.
+
+```sh
+mkdir -p ~/.local/share/elide-embed
+curl -fsSL https://dl.elide.dev/artifacts/release/1.6.4/elide.embed.python.macos-arm64.tgz \
+  | tar -xz -C ~/.local/share/elide-embed
+```
+
+```json
+{ "sdk": "/Users/you/.local/share/elide-embed" }
+```
+
+Every push to `main` replaces the `nightly` release; versioned releases are cut by merging the
+release-please pull request that the **Release** workflow opens when run by hand.
 
 ## Development
 
