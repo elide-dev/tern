@@ -1,5 +1,6 @@
 import type { Subprocess } from "bun";
 import type { Device, DeviceEvents, Frame, Modifiers, ToolbarButton, Wheel } from "./display";
+import { parseCutout, type Model, type Rotation, type Shape } from "./skin";
 import { errorMessage, run } from "./process";
 import { PRODUCT, productName } from "./sdk";
 
@@ -51,6 +52,13 @@ async function readScreen(adb: string, serial: string, env: NodeJS.ProcessEnv, s
   const found = /Override size: (\d+)x(\d+)/.exec(size) ?? /Physical size: (\d+)x(\d+)/.exec(size);
   if (!found) throw new Error(`Cannot read the display size of ${serial}.`);
   return { rotation: 0, width: Number(found[1]), height: Number(found[2]) };
+}
+
+/** Display 0's corner radius (pixels) and camera cutout as the device reports them; neither for a plain rectangle. */
+export async function readShape(adb: string, serial: string, env: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<Shape> {
+  const command = "d=$(dumpsys display); echo \"$d\" | grep -m1 -o 'RoundedCorner{position=TopLeft, radius=[0-9]*'; echo \"$d\" | grep -m1 -o 'CutoutPathParserInfo{[^}]*}[^}]*}'";
+  const text = await run(adb, ["-s", serial, "shell", command], { env, timeout: 5_000, signal }).catch(() => "");
+  return { cornerRadius: Number(/radius=(\d+)/.exec(text)?.[1]) || undefined, cutout: parseCutout(text) };
 }
 
 /** A single-quoted argument for the device shell. */
@@ -114,6 +122,7 @@ export class MirroredDevice implements Device {
   private constructor(
     private readonly adb: string, private readonly serial: string, private readonly env: NodeJS.ProcessEnv,
     readonly title: string, private readonly sdk: number, private screen: Screen,
+    private readonly identity: { device?: string; model?: string },
   ) {
     this.label = title === serial ? serial : `${title} · ${serial}`;
     this.ffmpeg = Bun.which("ffmpeg", { PATH: env.PATH ?? process.env.PATH ?? "" }) ?? undefined;
@@ -126,8 +135,21 @@ export class MirroredDevice implements Device {
       throw new Error(`Cannot mirror ${serial}: ${(lines[1] ?? lines[0]!).replace(/^error:\s*/, "")}`);
     });
     if (state !== "device") throw new Error(`Cannot mirror ${serial} in ${state} mode; boot it into Android first.`);
-    const lines = (await run(adb, ["-s", serial, "shell", `${PRODUCT}; getprop ro.build.version.sdk`], { env, timeout: 5_000, signal })).split(/\r?\n/);
-    return new MirroredDevice(adb, serial, env, productName(lines) ?? serial, Number(lines[2]?.trim()) || 0, await readScreen(adb, serial, env, signal));
+    const lines = (await run(adb, ["-s", serial, "shell", `${PRODUCT}; getprop ro.build.version.sdk; getprop ro.product.device`], { env, timeout: 5_000, signal })).split(/\r?\n/);
+    const identity = { device: lines[3]?.trim() || undefined, model: lines[1]?.trim() || undefined };
+    const screen = await readScreen(adb, serial, env, signal);
+    return new MirroredDevice(adb, serial, env, productName(lines) ?? serial, Number(lines[2]?.trim()) || 0, screen, identity);
+  }
+
+  /** The phone's identity and its display's natural (rotation 0) size; it has no local skins. */
+  model(): Model {
+    const { width, height, rotation } = this.screen;
+    return { ...rotation % 2 ? { width: height, height: width } : { width, height }, ...this.identity, skins: [] };
+  }
+
+  /** A phone already knows its corners and cutout. */
+  shape(): Promise<Shape> {
+    return readShape(this.adb, this.serial, this.env, this.closing.signal);
   }
 
   async open(events: DeviceEvents): Promise<void> {
@@ -191,7 +213,7 @@ export class MirroredDevice implements Device {
     const recorder = this.recorder = Bun.spawn([this.adb, "-s", this.serial, "shell", "-T",
       `screenrecord --output-format=${video ? "h264" : "frames"} --size ${sent.width}x${sent.height} -`], { env: { ...process.env, ...this.env }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
     let shown = false;
-    const onFrame = (frame: Frame) => { shown = true; box.onFrame(frame); };
+    const onFrame = (frame: Omit<Frame, "rotation">) => { shown = true; box.onFrame({ ...frame, rotation: this.screen.rotation as Rotation }); };
     (video ? this.decode(recorder, video, onFrame) : this.frames(recorder.stdout, sized(fit, 2), onFrame)).catch(error => {
       if (this.recorder === recorder && !this.closing.signal.aborted) this.events!.stop(`Screen recording failed: ${errorMessage(error)}`);
     });
@@ -223,7 +245,7 @@ export class MirroredDevice implements Device {
   }
 
   /** Decodes the recorder's H.264 into RGB frames of `size` with ffmpeg. */
-  private async decode(recorder: Subprocess<"ignore", "pipe", "pipe">, size: Size, onFrame: (frame: Frame) => void): Promise<void> {
+  private async decode(recorder: Subprocess<"ignore", "pipe", "pipe">, size: Size, onFrame: (frame: Omit<Frame, "rotation">) => void): Promise<void> {
     const decoder = this.decoder = Bun.spawn([this.ffmpeg!, "-hide_banner", "-loglevel", "error",
       // Each frame leaves as soon as it is complete: no probing, frame threads or buffered output.
       "-probesize", "32", "-analyzeduration", "0", "-flags", "low_delay", "-threads", "1", "-f", "h264", "-i", "pipe:0",
@@ -273,7 +295,7 @@ export class MirroredDevice implements Device {
    * Frames: u32 length, then width, height, row stride and bytes per pixel (u32 each), then
    * pixels; scaled up to `shown`.
    */
-  private async frames(stream: ReadableStream<Uint8Array>, shown: Size, onFrame: (frame: Frame) => void): Promise<void> {
+  private async frames(stream: ReadableStream<Uint8Array>, shown: Size, onFrame: (frame: Omit<Frame, "rotation">) => void): Promise<void> {
     let length: number | undefined;
     await readRecords(stream, () => length ?? 4, body => {
       if (length === undefined) { length = body.readUInt32LE(0); return; }

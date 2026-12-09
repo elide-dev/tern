@@ -352,21 +352,30 @@ end)
 -- New shells name this plugin's helper as Elide's emulator launcher (ELIDE_ANDROID_EMULATOR_LAUNCHER):
 -- an Elide command that boots an emulator there gets one without a window, and the helper leaves a
 -- marker naming the AVD and the pane (`--announce`), from which the window opens its device pane.
+-- With the iOS helper present they also name a directory (ELIDE_IOS_SIMULATOR_ANNOUNCE) where an
+-- Elide run leaves a marker naming the simulator it selected and the pane, from which the window
+-- opens that simulator's pane.
 tern.on("spawn", function(spec)
   local ok, config = pcall(function()
     return tern.json.decode(tern.fs.read(tern.plugin.dir .. "/config.json", 65536))
   end)
-  local helper = ok and type(config) == "table" and type(config.android) == "string" and config.android
-    or "../dist/elide-tern-android"
-  if string.sub(helper, 1, 1) ~= "/" then
-    helper = tern.plugin.dir .. "/" .. helper
+  local function helper(name)
+    local path = ok and type(config) == "table" and type(config[name]) == "string" and config[name]
+      or "../dist/elide-tern-" .. name
+    if string.sub(path, 1, 1) ~= "/" then
+      path = tern.plugin.dir .. "/" .. path
+    end
+    return tern.fs.exists(path) and path or nil
   end
-  if not tern.fs.exists(helper) then
-    return nil
+  local android, ios = helper("android"), helper("ios")
+  if android then
+    spec.env.ELIDE_ANDROID_EMULATOR_LAUNCHER =
+      tern.json.encode({ android, "start", "--held", "--announce", tern.plugin.data .. "/android/started", "--name" })
   end
-  spec.env.ELIDE_ANDROID_EMULATOR_LAUNCHER =
-    tern.json.encode({ helper, "start", "--held", "--announce", tern.plugin.data .. "/android/started", "--name" })
-  return spec
+  if ios then
+    spec.env.ELIDE_IOS_SIMULATOR_ANNOUNCE = tern.plugin.data .. "/ios/started"
+  end
+  return if android or ios then spec else nil
 end)
 
 -- A command operation under docs/protocol.md's retry contract: one UUID per intent, and the same
