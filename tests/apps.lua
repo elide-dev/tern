@@ -121,6 +121,45 @@ check("another member's are not offered", names(apps.own(listed, { name = "table
 check("workspace root", names(apps.own(listed, { name = "shop-workspace", members = {} })), "")
 check("no project document", names(apps.own(listed, nil)), "")
 
+-- A test APK is set aside when the project has an application its tests run against, as Elide
+-- does: `elide run` there starts the application without asking.
+local tested = [[
+9 tasks available:
+
+  android-run-app   Install and launch 'app' on a device
+  android-run-device-app   Install and launch 'app' on a connected device
+  android-run-emulator-app   Install and launch 'app' on the emulator
+  android-run-tests   Install and launch 'tests' on a device
+  android-run-device-tests   Install and launch 'tests' on a connected device
+  android-run-emulator-tests   Install and launch 'tests' on the emulator
+  android-test-tests   Run the instrumented tests of 'tests' on a device
+  ios-run-phone   Install and run 'phone' on a booted simulator, else the project's simulator
+]]
+check("a declared test APK is set aside", names(apps.own(apps.parse(tested), nil)), "app@android phone@ios")
+-- An application tested by its own `src/androidTest` has a test target too, beside the test
+-- APK's: it stays an application.
+local implicit = [[
+7 tasks available:
+
+  android-run-app   Install and launch 'app' on a device
+  android-run-device-app   Install and launch 'app' on a connected device
+  android-run-emulator-app   Install and launch 'app' on the emulator
+  android-run-kiosk   Install and launch 'kiosk' on a device
+  android-test-app   Run the instrumented tests of 'app' on a device
+  app-androidTest
+]]
+check("an application with androidTest sources", names(apps.own(apps.parse(implicit), nil)), "app@android kiosk@android")
+-- Only test APKs: Elide chooses between them, so they are offered.
+local only = [[
+4 tasks available:
+
+  android-run-unit   Install and launch 'unit' on a device
+  android-test-unit   Run the instrumented tests of 'unit' on a device
+  android-run-flows   Install and launch 'flows' on a device
+  android-test-flows   Run the instrumented tests of 'flows' on a device
+]]
+check("only test APKs", names(apps.own(apps.parse(only), nil)), "unit@android flows@android")
+
 check("no applications", names(apps.parse("3 tasks available:\n\n  jar   Package the jar\n  android-avd   Create the device\n")), "")
 check("empty listing", names(apps.parse("")), "")
 
