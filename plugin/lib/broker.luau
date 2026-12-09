@@ -18,7 +18,7 @@ local function resolve(value)
 end
 
 -- The request schema this plugin speaks (`PROTOCOL` in crates/broker/src/main.rs).
-local PROTOCOL = 1
+local PROTOCOL = 2
 -- Broker binaries whose protocol matched, by path, for this window's life.
 local checked = {}
 
@@ -55,6 +55,18 @@ local function check(binary, callback, ready)
   end
 end
 
+-- Hands the response envelope `text` to `callback(result, err, transport)`.
+local function answer(text, callback)
+  local parsed, response = pcall(tern.json.decode, text)
+  if not parsed or type(response) ~= "table" then
+    callback(nil, "Invalid broker response.", true)
+  elseif not response.ok then
+    callback(nil, response.error, response.transport == true)
+  else
+    callback(response.result, nil, false)
+  end
+end
+
 local function run(binary, state, request, callback)
   local started, failure = pcall(function()
     tern.process.run({ binary, "request", state }, {
@@ -65,19 +77,58 @@ local function run(binary, state, request, callback)
         callback(nil, result.stderr ~= "" and result.stderr or "Broker request failed or timed out.", true)
         return
       end
-      local parsed, response = pcall(tern.json.decode, result.stdout)
-      if not parsed or type(response) ~= "table" then
-        callback(nil, "Invalid broker response.", true)
-      elseif not response.ok then
-        callback(nil, response.error, false)
-      else
-        callback(response.result, nil, false)
-      end
+      answer(result.stdout, callback)
     end)
   end)
   if not started then
     callback(nil, tostring(failure), true)
   end
+end
+
+-- Follows `request` against `state` through one `broker watch` child, which asks every
+-- `interval_ms`: `callback(result, err, transport, ended)` gets the first answer and then each one
+-- that differs from the one before. A watch that could not start or whose child ended says so
+-- once, with `ended` true, and nothing follows. No callback runs before this returns. The handle
+-- has a timer's `cancel()`; `cancelled` says the watch is over.
+local function follow(binary, state, request, interval_ms, callback)
+  local watch = { cancelled = false }
+  function watch:cancel()
+    self.cancelled = true
+    if self.child then
+      self.child:kill()
+    end
+  end
+  local function ended(_, err)
+    tern.timer(0, function()
+      if not watch.cancelled then
+        watch.cancelled = true
+        callback(nil, err, true, true)
+      end
+    end)
+  end
+  check(binary, ended, function()
+    if watch.cancelled then
+      return
+    end
+    local started, child = pcall(tern.process.spawn, { binary, "watch", state, tostring(interval_ms) }, {
+      stdout = function(line)
+        if not watch.cancelled then
+          answer(line, callback)
+        end
+      end,
+      exit = function(result)
+        ended(nil, result.stderr ~= "" and result.stderr or "The broker watch ended.")
+      end,
+    })
+    if not started then
+      ended(nil, tostring(child))
+      return
+    end
+    watch.child = child
+    -- The child reads one request line and watches until its stdin closes.
+    pcall(child.write, child, tern.json.encode(request) .. "\n")
+  end)
+  return watch
 end
 
 -- Runs one broker request against `state`; `callback(result, err, transport)` where `transport`
@@ -105,13 +156,26 @@ function M.request(request, callback)
   )
 end
 
--- Shared project operations (docs/protocol.md), on the same broker state the native project,
--- debug and agent surfaces use, so attachments see one test and debug session per project.
--- `project_attach` gets the configured runtime filled in.
-function M.project(request, callback)
+-- The broker binary and state directory of the shared project operations (docs/protocol.md): the
+-- state the native project, debug and agent surfaces use, so attachments see one test and debug
+-- session per project. Nil without a configuration.
+local function project_broker()
   local config = configuration()
   if not config then
-    callback(nil, "Configure plugin/config.json before attaching to a project.", false)
+    return nil
+  end
+  return resolve(config.broker or "../dist/elide-tern-broker"),
+    config.project_state or (config.state and (config.state .. "-projects")) or (tern.plugin.data .. "/projects"),
+    config
+end
+
+local UNCONFIGURED = "Configure plugin/config.json before attaching to a project."
+
+-- One shared project operation. `project_attach` gets the configured runtime filled in.
+function M.project(request, callback)
+  local binary, state, config = project_broker()
+  if not binary then
+    callback(nil, UNCONFIGURED, false)
     return
   end
   if request.op == "project_attach" then
@@ -121,12 +185,21 @@ function M.project(request, callback)
     end
     request.runtime = runtime
   end
-  send(
-    resolve(config.broker or "../dist/elide-tern-broker"),
-    config.project_state or (config.state and (config.state .. "-projects")) or (tern.plugin.data .. "/projects"),
-    request,
-    callback
-  )
+  send(binary, state, request, callback)
+end
+
+-- Follows a shared project read (`follow`): its answer now and whenever it changes.
+function M.watch(request, interval_ms, callback)
+  local binary, state = project_broker()
+  if not binary then
+    local watch = { cancelled = false, cancel = function() end }
+    tern.timer(0, function()
+      watch.cancelled = true
+      callback(nil, UNCONFIGURED, false, true)
+    end)
+    return watch
+  end
+  return follow(binary, state, request, interval_ms, callback)
 end
 
 -- `check(binary, callback, ready)`: for other clients of the broker binary (agents.luau).

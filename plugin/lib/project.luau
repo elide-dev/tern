@@ -1,3 +1,4 @@
+local source = require("./source")
 local records = {}
 -- The last `elide test|build|run|install` each pane finished, with the project it ran in, for the
 -- status line.
@@ -180,6 +181,54 @@ function M.status(pane)
     return segments
   end
   return nil
+end
+
+-- What the button beside the last outcome says: it runs the command again.
+local AGAIN = {
+  test = "Run again",
+  build = "Rebuild",
+  run = "Run again",
+  install = "Install again",
+  toolchain = "Install again",
+}
+
+-- The widget bar's project widget for the focused `pane`: the project's name, marked with how
+-- the last `elide` command there ended, over a card with the project, that outcome and what to
+-- start next. Each button's `id` names what `widget_action` in window.luau runs.
+function M.widget(pane)
+  local record = pane and records[pane.pane]
+  local project = local_host and record and record.project
+  if not project then
+    return nil
+  end
+  local name = project.name or "Project"
+  local rows = {
+    {
+      id = "project",
+      label = "Project",
+      text = name,
+      href = source.file_url(project.root .. "/elide.pkl"),
+      actions = { { id = "workspace", label = "Workspace" }, { id = "menu", label = "Actions…" } },
+    },
+  }
+  local last = outcome(pane.pane, project.root)
+  if last then
+    local command = results[pane.pane].command
+    table.insert(rows, {
+      id = "last",
+      label = "Last",
+      text = last.text,
+      tone = last.tone,
+      actions = { { id = command, label = AGAIN[command] } },
+    })
+  end
+  table.insert(rows, {
+    id = "start",
+    label = "Start",
+    text = "",
+    actions = { { id = "build", label = "Build" }, { id = "test", label = "Test" }, { id = "run", label = "Run" } },
+  })
+  return { text = name, icon = last and last.icon, tone = last and last.tone, card = rows }
 end
 
 -- Names a tab after the project its focused pane sits in; names the user gave win.

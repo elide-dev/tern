@@ -422,6 +422,12 @@ disk no probe starts; palette commands then say what is missing.
   "bolt")` gives `elide` panes their own icon. The status segment opens the project
   menu on click (`plugin.elide.project`) and is followed by the last `elide test`,
   `build`, `run` or `install` outcome in that pane, while the pane is still in the project it ran in.
+  `tern.chrome.widget("project", …)` offers the widget bar the same facts as one chip
+  (`elide/project`, placed by the user): `project.widget` renders the project's name with the
+  outcome's icon and tone and a hover card (Tern 0.9.27) of three rows, the project (its name
+  links to `elide.pkl`; **Workspace**, **Actions…**), the last outcome with a button that runs
+  the command again, and **Build**, **Test**, **Run**. A button's id is the action:
+  `widget_action` detects the focused pane's project and runs it as the palette command does.
 - **Events.** `command_finished` recognises `elide test|build|run|install` lines (leading
   `VAR=value` words skipped, quoting not interpreted), records the outcome and calls
   `tern.chrome.refresh()`. A failing `elide test` (status 1 to 127) toasts "Tests
@@ -656,7 +662,7 @@ Offsets are UTF-16 code units.
   marks, edited lines keep theirs, deleted lines drop theirs. Breakpoint lines move the same way.
   A coverage tint whose line text differs from the measured text turns `muted`, and
   when the artifact's `sourceDigest` (`sha256-utf16be`: sha256 of the UTF-16BE source, checked with
-  the system's `shasum`/`sha256sum`) does not match the file on disk every tint does and a strip
+  `tern.sha256`) does not match the file on disk every tint does and a strip
   says "Coverage measured an older version".
 - **Coverage.** The newest snapshot run with `options.coverage` is paged through
   `project_coverage_page` until the file whose path matches, then its lines through `next`. The
@@ -665,11 +671,12 @@ Offsets are UTF-16 code units.
   only covered/uncovered and branch counts (no hit counts), and the JavaScript producer reported no
   branch counts for the harness's ternary, so partial lines have not been seen with real data yet.
   With no coverage run the overlay offers **Run with coverage** (F5; `project_test` on the root with
-  `coverage: true`) and polls each second until it finishes; F6 refreshes the marks, keeping the
+  `coverage: true`) and follows the project's snapshot through a broker watch until it finishes; F6 refreshes the marks, keeping the
   text the run was anchored to. Tints stay when newer test runs push their run out of the broker's
   last four (the tooltip says so); incomplete coverage reads "N% · incomplete".
-- **Debug.** While the Debug overlay is open and attached, with or without a target, the block polls `project_debug_snapshot` (`compact`) every 500 ms and
-  re-renders only when the revision, pending flag, controller or error changes; a failed poll shows
+- **Debug.** While the Debug overlay is open and attached, with or without a target, the block follows `project_debug_snapshot` (`compact`) through a broker watch
+  (`broker.watch`: one `elide-tern-broker watch` child, started with `tern.process.spawn`, that asks every 100 ms and answers when the snapshot changed) and
+  re-renders only when the revision, pending flag, controller or error changes; a failed read shows
   "Debugger error" until the next one answers, a command's error until the next stop. The stop is a `▶`
   `accent` sign, its line number in `accent`, the line's `accent` band and a ` paused` note; a
   breakpoint is a `●` `error` sign with its number in `error` and a light `error` band (`○` and `warning` with the adapter's
@@ -691,6 +698,14 @@ Offsets are UTF-16 code units.
   only when no editor shows it in the Debug overlay already; the launching editor says
   "Paused elsewhere". Every command carries a fresh UUID and is resent with the same UUID and
   payload only when no response arrived.
+- **Tern status.** The block reports what it is doing with `cx:status` (Tern 0.9.24), decided by
+  `source.block_status` and sent when it changes: `blocked` while it asks a question (a confirm
+  strip, such as "changed on disk") or its attachment controls a target paused in this file
+  ("Paused at main.mjs:4"), `working` while a target or a coverage run it started runs and while
+  the buffer has unsaved changes, then `done` or `error` for how that run ended until the next
+  key or click in the block. Tern draws the state on the tab, lists `blocked`, `done` and `error`
+  of a pane out of view in its inbox, and asks before closing a `working` or `blocked` pane: the
+  only guard a plugin block has against ⌘W discarding unsaved text.
 - **Hotness** is hidden. Neither the broker nor
   `elide-project-session` keeps source-located profile samples, so a read-only
   `project_profile_page` op cannot be added from existing data. The missing piece is a profile

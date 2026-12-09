@@ -251,8 +251,9 @@ local source = require("./lib/source")
 local compose = require("./lib/compose")
 
 local RENEW_MS = 30000
-local DEBUG_POLL_MS = 500
-local RUN_POLL_MS = 1000
+-- How often the broker's watches ask on the editor's behalf (it hears of changes only).
+local DEBUG_WATCH_MS = 100
+local RUN_WATCH_MS = 250
 local DISK_POLL_MS = 2000
 -- Unsaved text up to this size survives a plugin reload or daemon restart through `save`.
 local MAX_DRAFT = 64 * 1024
@@ -636,69 +637,60 @@ local function coverage_run(state)
   return nil
 end
 
+-- Follows the project while a coverage run is in flight (the broker's watch answers when the
+-- snapshot changes) and loads the run's coverage once it ended.
 local function poll_run(state, cx)
   if state.timers.run then
     return
   end
-  state.timers.run = tern.timer(RUN_POLL_MS, function()
-    state.timers.run = nil
+  local watch
+  local function stop()
+    watch:cancel()
+    if state.timers.run == watch then
+      state.timers.run = nil
+    end
+  end
+  watch = broker.watch({ op = "project_snapshot", binding = state.binding }, RUN_WATCH_MS, function(snapshot, err)
     if not alive(state) then
       close(state)
       return
     end
-    if not state.binding or state.coverage.state ~= "running" then
+    if err then
+      stop()
+      fail(state, cx, err)
       return
     end
-    broker.project({ op = "project_snapshot", binding = state.binding }, function(snapshot, err)
-      if not alive(state) then
-        close(state)
-        return
+    if state.coverage.state ~= "running" then
+      stop()
+      return
+    end
+    absorb(state, snapshot)
+    local latest = coverage_run(state)
+    if latest and latest.id == state.coverage.run and not latest.running then
+      stop()
+      state.coverage.state = "idle"
+      if state.coverage.launched == latest.id then
+        state.coverage.launched = nil
+        state.outcome = { state = "done", msg = "Tests with coverage finished" }
       end
-      if err then
-        fail(state, cx, err)
-        return
-      end
-      absorb(state, snapshot)
-      local latest = coverage_run(state)
-      if latest and latest.id == state.coverage.run and not latest.running then
-        state.coverage.state = "idle"
-        load_coverage(state, cx, true)
-      else
-        poll_run(state, cx)
-      end
-      cx:render()
-    end)
+      load_coverage(state, cx, true)
+    end
+    cx:render()
   end)
+  state.timers.run = watch
 end
 
--- Compares the artifact's measured source identity with the file on disk (sha256 of its UTF-16BE
--- text, hashed by the system's shasum/sha256sum): a mismatch marks every measured line stale.
-local function check_identity(state, cx, digest, token)
-  local coverage = state.coverage
+-- Whether the artifact's measured source identity (sha256 of its UTF-16BE text) differs from the
+-- file on disk: every measured line is then stale.
+local function stale_identity(disk, digest)
   if
     type(digest) ~= "table"
     or (digest.algorithm ~= "sha256" and digest.algorithm ~= "sha256-utf16be")
     or type(digest.value) ~= "string"
   then
-    return
+    return false
   end
-  local encoded = tern.base64.encode(source.utf16be(state.disk))
-  pcall(function()
-    tern.process.run({
-      "/bin/sh",
-      "-c",
-      "base64 -d | { command -v shasum >/dev/null 2>&1 && shasum -a 256 || sha256sum; }",
-    }, { stdin = encoded, timeout_ms = 10000 }, function(result)
-      if not alive(state) or coverage.token ~= token or result.status ~= 0 then
-        return
-      end
-      local value = string.match(result.stdout or "", "^(%x+)")
-      if value and string.lower(value) ~= string.lower(digest.value) then
-        coverage.stale = true
-        cx:render()
-      end
-    end)
-  end)
+  return tern.sha256(source.utf16be(disk)) ~= string.lower(digest.value)
 end
 
 -- Fetches this file's measured lines from the newest coverage run, paging through `next`. The marks
@@ -779,7 +771,7 @@ function load_coverage(state, cx, force)
         -- Anchored to the disk text it measured; a dirty buffer's lines map through what changed.
         state.buf.maps.coverage = source.line_map(coverage.lines, state.buf.lines)
       end
-      check_identity(state, cx, file.sourceDigest, token)
+      coverage.stale = stale_identity(state.disk, file.sourceDigest)
       cx:render()
     end)
   end
@@ -830,8 +822,9 @@ local function run_coverage(state, cx)
     coverage.starting = false
     if err or type(result) ~= "table" then
       coverage.state, coverage.error = "error", tostring(err or "Invalid test response.")
+      state.outcome = { state = "error", msg = "Tests with coverage did not start: " .. coverage.error }
     else
-      coverage.state, coverage.run = "running", result.run
+      coverage.state, coverage.run, coverage.launched = "running", result.run, result.run
       poll_run(state, cx)
     end
     cx:render()
@@ -905,7 +898,18 @@ local function absorb_debug(state, cx, snap)
     if not debug.launched_here then
       state.buf.maps.debug = source.line_map(buffer.new(state.disk).lines, state.buf.lines)
     end
+    -- The generation this editor launched, whose end it reports to Tern.
+    debug.own = debug.launched_here and target.generation or nil
     debug.launched_here = false
+  end
+  local before = debug.snap and debug.snap.debug
+  local previous = before and before.generation == target.generation and before.state or nil
+  if debug.own == target.generation and previous ~= target.state then
+    if target.state == "failed" then
+      state.outcome = { state = "error", msg = "Debugging " .. state.name .. " failed" }
+    elseif target.state == "exited" then
+      state.outcome = { state = "done", msg = "Debugging " .. state.name .. " ended" }
+    end
   end
   debug.snap, debug.stop, debug.elsewhere = snap, nil, nil
   local frame = type(target.frames) == "table" and target.frames[1] or nil
@@ -942,30 +946,25 @@ local function absorb_debug(state, cx, snap)
   end
 end
 
+-- Follows the project's debugger while the Debug overlay is open and attached: the broker's
+-- watch answers when the snapshot changes. `fail`, `close` and leaving the overlay cancel it.
 function poll_debug(state, cx)
   local debug = state.debug
   if debug.polling then
     return
   end
   debug.polling = true
-  local function tick()
-    state.timers.debug = nil
-    if not alive(state) then
-      close(state)
-      return
-    end
-    if state.mode ~= "debug" or state.attach ~= "ready" then
-      debug.polling = false
-      return
-    end
-    broker.project({ op = "project_debug_snapshot", binding = state.binding, compact = true }, function(snap, err)
+  state.timers.debug = broker.watch(
+    { op = "project_debug_snapshot", binding = state.binding, compact = true },
+    DEBUG_WATCH_MS,
+    function(snap, err, _, ended)
       if not alive(state) then
         close(state)
         return
       end
       local before = debug.signature
       if err then
-        -- A failed poll says so until the next one answers; command errors stay until the stop
+        -- A failed read says so until the next one answers; command errors stay until the stop
         -- they were sent at is over.
         debug.poll_error = tostring(err)
       else
@@ -983,14 +982,18 @@ function poll_debug(state, cx)
       if debug.signature ~= before then
         cx:render()
       end
-      if state.mode == "debug" and not state.closed and state.attach == "ready" then
-        state.timers.debug = tern.timer(DEBUG_POLL_MS, tick)
-      else
+      if ended then
+        -- The watch is gone (its process ended or could not start): another starts shortly.
         debug.polling = false
+        state.timers.debug = tern.timer(REATTACH_MS, function()
+          state.timers.debug = nil
+          if alive(state) and state.mode == "debug" and state.attach == "ready" then
+            poll_debug(state, cx)
+          end
+        end)
       end
-    end)
-  end
-  state.timers.debug = tern.timer(0, tick)
+    end
+  )
 end
 
 local function controllable(state, cx)
@@ -2703,6 +2706,42 @@ local function key_handler(state, key, cx)
   return true
 end
 
+-- Tells Tern what the editor is doing when that changed (`source.block_status`). The debugger's
+-- state counts while the Debug overlay follows it and this editor's attachment controls the target.
+local function report_status(state, cx)
+  local debug = state.debug
+  local snap = state.mode == "debug" and debug.snap or nil
+  local target = snap and snap.controller == "you" and snap.debug or nil
+  local coverage = state.coverage
+  local status = source.block_status({
+    name = state.name,
+    confirm = state.confirm and state.confirm.title,
+    debug = target and target.state,
+    stop = target and debug.stop,
+    own = debug.launching or (target ~= nil and debug.own == target.generation),
+    coverage = coverage.starting or (coverage.state == "running" and coverage.run == coverage.launched),
+    dirty = buffer.dirty(state.buf),
+    outcome = state.outcome,
+  })
+  local signature = status and table.concat({ status.state, status.kind or "", status.msg or "" }, "|") or ""
+  if signature == state.reported then
+    return
+  end
+  state.reported = signature
+  if status then
+    cx:status(status.state, { msg = status.msg, kind = status.kind })
+  else
+    cx:status(nil)
+  end
+end
+
+-- The user is back in the editor: how its last run ended is no longer news.
+local function seen(state)
+  local outcome = state.outcome
+  state.outcome = nil
+  return outcome ~= nil
+end
+
 -- The block ---------------------------------------------------------------------------------------
 
 tern.block.define("source", {
@@ -2802,6 +2841,7 @@ tern.block.define("source", {
     if state.problem then
       return problem_view(state)
     end
+    report_status(state, cx)
     local buf = state.buf
     local starts = buffer.starts(buf)
     state.cols = cx.cols
@@ -2854,7 +2894,15 @@ tern.block.define("source", {
       dock = ui.node("col", { gap = "none" }, dock),
     }
   end,
-  key = key_handler,
+  key = function(state, key, cx)
+    local news = seen(state)
+    local handled = key_handler(state, key, cx)
+    -- A key that changed nothing renders nothing: the report is updated here.
+    if news and handled == false and not state.problem then
+      report_status(state, cx)
+    end
+    return handled
+  end,
   event = function(state, ev, cx)
     if state.problem then
       if ev.ev == "action" and ev.act == "open" then
@@ -2862,6 +2910,7 @@ tern.block.define("source", {
       end
       return
     end
+    seen(state)
     if ev.ev == "edit" then
       if ev.id == "main.editor" then
         local result = buffer.apply(state.buf, ev)
