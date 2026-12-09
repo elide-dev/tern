@@ -3,12 +3,14 @@ the ecosystem table, downloads and dependency tree, the bounded report, an up-to
 the full page and the inline block, a failed resolution, and npm beside Maven. Needs network
 access to Maven Central (and the npm registry for the npm part)."""
 import argparse
+import http.server
 import json
 import re
 import shlex
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -22,8 +24,12 @@ runtime = str(Path(args.runtime).resolve())
 host = root / 'dist/elide-tern-install'
 tern = shutil.which('tern')
 
-MANIFEST = 'amends "elide:project.pkl"\n\nname = "install-example"\n\ndependencies {\n  maven {\n    packages {\n      "%s"\n    }\n  }\n}\n'
+MANIFEST = 'amends "elide:project.pkl"\n\nname = "install-example"\n\ndependencies { "maven:%s" }\n'
 GUAVA = 'com.google.guava:guava:33.4.0-jre'
+# Resolves against `Held` alone: an install of it runs until it is cancelled.
+HELD = ('amends "elide:project.pkl"\n\nname = "install-example"\n\n'
+        'dependencyResolution { maven { enableDefaultRepositories = false; repositories { ["held"] = "http://127.0.0.1:%d/" } } }\n\n'
+        'dependencies { "maven:com.example:held:1.0.0" }\n')
 PACKAGE_JSON = '{"dependencies":{"is-number":"7.0.0"}}\n'
 
 
@@ -39,12 +45,30 @@ def records(stderr):
     return found
 
 
+class Held(http.server.BaseHTTPRequestHandler):
+    """A Maven repository that takes requests and never answers them."""
+
+    def do_GET(self):
+        # Returns once the client hangs up.
+        self.rfile.read(1)
+
+    do_HEAD = do_GET
+
+    def log_message(self, *arguments):
+        pass
+
+
 with tempfile.TemporaryDirectory(prefix='install-') as temporary:
     state = Path(temporary)
     project = (state / 'Install λ').resolve()
     project.mkdir()
+    source = project / 'src/main/java/Example.java'
+    source.parent.mkdir(parents=True)
+    source.write_text('final class Example {}\n')
     manifest = project / 'elide.pkl'
     manifest.write_text(MANIFEST % GUAVA)
+    held = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Held)
+    threading.Thread(target=held.serve_forever, daemon=True).start()
     socket = state / 'control.sock'
     with (out / 'tern.log').open('w') as log:
         server = subprocess.Popen([tern, 'serve', '--control', str(socket), '--out', str(out)], stdout=log, stderr=log)
@@ -136,6 +160,8 @@ with tempfile.TemporaryDirectory(prefix='install-') as temporary:
             run('--surface=screen')
             wait(lambda: status('Up to date'), timeout=300)
             assert 'com.google.guava:guava' in tree('[data-role="install-tree"]'), tree()
+            graphs = tree('[data-role="install-graphs"]')
+            assert 'Resolving main JVM dependencies' in graphs and 'maven-graph-' not in graphs, graphs
             assert not nodes('[data-role="install-transfers"]'), tree()
             assert 'Reused' in tree('[data-role="install-stats"]'), tree()
             wait(lambda: len(reports()) >= 2)
@@ -187,8 +213,10 @@ with tempfile.TemporaryDirectory(prefix='install-') as temporary:
             ctl('appearance', 'light')
 
             # Ctrl-C stops an inline install; its block stays in scrollback drawn as cancelled, with
-            # no Cancel left to press.
-            run('--fresh')
+            # no Cancel left to press. The repository never answers, so the install is still
+            # running when the key arrives.
+            manifest.write_text(HELD % held.server_address[1])
+            run()
             wait(lambda: status('Starting') or status('Installing'), timeout=60)
             ctl('key', 'Control+c')
             wait(lambda: not host_running(), timeout=60)
@@ -243,12 +271,16 @@ with tempfile.TemporaryDirectory(prefix='install-') as temporary:
             # when its leg ends (pytools reports no live progress).
             python = (state / 'pypi-only').resolve()
             python.mkdir()
-            (python / 'elide.pkl').write_text('amends "elide:project.pkl"\n\nname = "pypi-example"\n\ndependencies {\n  pypi {\n    packages {\n      "six==1.17.0"\n    }\n  }\n}\n')
+            (python / 'elide.pkl').write_text('amends "elide:project.pkl"\n\nname = "pypi-example"\n\ndependencies { "pypi:six==1.17.0" }\n')
+            # A rejected manifest is a contract failure, not a missing optional resolver.
+            subprocess.run([runtime, 'project', 'info', '--format=json'], cwd=python,
+                           stdout=subprocess.DEVNULL, check=True, timeout=60)
             probe = subprocess.run([runtime, 'install', '--ecosystems=pypi'], cwd=python, capture_output=True, text=True, timeout=600)
-            if probe.returncode != 0:
-                pypi = 'PyPI skipped: this runtime could not install PyPI packages'
+            if probe.returncode != 0 and 'Python tooling is not available' in probe.stderr:
+                pypi = 'PyPI skipped: Python tooling is not installed'
                 print('NOTE:', pypi, probe.stderr[-500:])
             else:
+                probe.check_returncode()
                 ctl('run', 'cd ' + shlex.quote(str(python)) + ' && ' + shlex.join([str(host), runtime, '--surface=screen', '--ecosystems=pypi', '--fresh']))
                 wait(lambda: nodes('.sf-dock'))
                 wait(lambda: status('Installed'), timeout=300)
