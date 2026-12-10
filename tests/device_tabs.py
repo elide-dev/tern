@@ -136,6 +136,13 @@ else:
             (out / 'failed-state.json').write_text(json.dumps(ctl('state'), indent=2, ensure_ascii=False))
             raise AssertionError(what + '; see ' + str(out))
 
+        def claimed(marker, what):
+            """Waits for the plugin to claim (delete) Elide's `marker`. Its watcher is a window timer, and
+            a live window can run its timers many seconds late while no input reaches it (up to 11 s
+            seen, after a pane opened). Each check first sends a control request, which wakes the
+            window as input would; a test that only watches files would wait out the stall."""
+            wait(lambda: ctl('state') and not marker.exists(), 10, what)
+
         def lua(expression):
             marker = 'device-tabs-' + str(uuid.uuid4()) + ':'
             ctl('carly', 'lua', 'print(' + json.dumps(marker) + '..tern.json.encode(' + expression + '))')
@@ -200,7 +207,7 @@ else:
 
             # 2. A run on screen that lands on the device another tab shows: its pane stays there.
             announce('Other', 'emulator-5554', home)
-            wait(lambda: not (started / 'Other.json').exists(), 10, 'the marker was not claimed')
+            claimed(started / 'Other.json', 'the marker was not claimed')
             time.sleep(3)
             shown = titled('Other · emulator-5554')
             assert [p['tab'] for p in shown] == [agent_tab], shown
@@ -268,7 +275,7 @@ else:
             assert [p['tab'] for p in shown] == [agent_tab], shown
             assert focused_tab() == home_tab, 'the simulator pane switched tabs'
             announce_simulator(home)
-            wait(lambda: not (simulators / 'A.json').exists(), 10, 'the simulator marker was not claimed')
+            claimed(simulators / 'A.json', 'the simulator marker was not claimed')
             time.sleep(3)
             shown = titled('Phone A · AAAAAAAA')
             assert [p['tab'] for p in shown] == [agent_tab], shown
