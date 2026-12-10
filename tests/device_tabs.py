@@ -1,9 +1,10 @@
 """Device panes and tabs, in real Tern with the Elide plugin: a device pane a run opens in a tab
 that is not on screen opens there without switching to it; a run that lands on a device another
 tab shows leaves that device's pane in its tab; Run skips a device another tab shows, and asks
-before deploying to the project's own emulator when another tab shows it; and the offer to stop
-an emulator whose pane closed lists the last answer first. The runtime and the Android helper are
-stand-ins that answer like the real ones; the helper's display only titles its pane."""
+before deploying to the project's own emulator when another tab shows it; the offer to stop
+an emulator whose pane closed lists the last answer first; and a marker for a simulator `simctl`
+does not list opens no pane. The runtime and the Android helper are stand-ins that answer like
+the real ones; the helper's display only titles its pane."""
 import json
 import os
 import shutil
@@ -287,6 +288,21 @@ else:
             ctl('plugins', 'run', 'plugin.elide.run')
             assert wait(runs, 30, 'the iOS Run did not start') == ['--device=' + free_udid], runs()
             print('PASS: iOS runs leave a simulator another tab shows alone', flush=True)
+
+            # 7. A marker for a simulator `simctl` does not list (a unit test's made-up one) is
+            # claimed and opens nothing.
+            ghost = '66666666-7777-8888-9999-AAAAAAAAAAAA'
+            (simulators / 'G.json.tmp').write_text(json.dumps(
+                {'udid': ghost, 'name': 'elide-app', 'pane': agent, 'time': int(time.time())}))
+            (simulators / 'G.json.tmp').rename(simulators / 'G.json')
+            claimed(simulators / 'G.json', 'the unknown simulator marker was not claimed')
+            # The plugin's `simctl list` answers in a process callback, which may also run late: each
+            # look wakes the window, so one that opens a pane does so within these 5 s.
+            for _ in range(10):
+                ghosts = [p for p in panes() if p['title'].startswith('elide-app')]
+                assert not ghosts, ghosts
+                time.sleep(.5)
+            print('PASS: a marker for an unknown simulator opens no pane', flush=True)
             assert 'plugin style sheet has errors' not in (out / 'tern.log').read_text()
         finally:
             subprocess.run(['pkill', '-f', str(fake_runtime)])

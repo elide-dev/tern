@@ -415,7 +415,9 @@ local STARTED_SECONDS = 120
 
 -- Claims the markers naming a pane of this window, each second, and shows the simulator of the
 -- newest one in the place of the open simulator pane, if any: runs share one simulator pane, which
--- follows the last run's simulator. Older markers claimed with it are dropped, not each opened.
+-- follows the last run's simulator. Older markers claimed with it are dropped, not each opened. A
+-- marker for a simulator `simctl` does not list as booted (one a test made up, or one shut down
+-- or deleted since) opens nothing.
 function M.watch_started(cx)
   if cx.hosts:current().kind == "local" and tern.fs.exists(STARTED) then
     local newest
@@ -442,8 +444,17 @@ function M.watch_started(cx)
       end
     end
     if newest then
-      local device = { ios = true, udid = newest.udid, name = newest.name }
-      hooks.show(cx, device, hooks.simulator_pane(cx, newest.pane), nil, newest.pane, true)
+      call(cx, nil, "list", {}, function(current, value)
+        for _, simulator in value.simulators or {} do
+          if simulator.udid == newest.udid and simulator.state == "Booted" then
+            local device = { ios = true, udid = newest.udid, name = newest.name }
+            hooks.show(current, device, hooks.simulator_pane(current, newest.pane), nil, newest.pane, true)
+            return
+          end
+        end
+      end, function(current, message)
+        current:toast("error", "Could not show " .. newest.name .. ": " .. tostring(message))
+      end)
     end
   end
   tern.timer(1000, function(current)

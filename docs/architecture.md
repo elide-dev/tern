@@ -377,7 +377,10 @@ appears. Other text shows only for warnings and errors.
 simulator pane closes. Its `list` runs beside the Android one, so a missing Android SDK leaves
 it working. Display panes go through `android.luau`'s `show` with `{ ios, udid, name, start }`,
 recorded under `ios:<UDID>` and matched by the title `NAME · <8 UDID digits>`. A run's simulator
-takes the place of a simulator pane in the run's tab only. Elide runs an iOS app on the one
+takes the place of a simulator pane in the run's tab only. Elide's announcement
+(`<plugin data>/ios/started/<UDID>.json`) opens a pane only once `list` shows that simulator
+booted, so a marker naming one `simctl` does not know (a unit test's made-up UDID, or one shut
+down or deleted since) opens nothing. Elide runs an iOS app on the one
 booted simulator whatever it shows, so `ios.run_device` names the device for Run when a held
 simulator is booted: the one other booted simulator (`--device=<UDID>`), a picker between
 several, or `--simulator` (the project's own).
