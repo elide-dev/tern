@@ -1,6 +1,6 @@
 %YAML 1.2
 ---
-# Pkl (https://pkl-lang.org) for Tern's highlighter. Installed into Tern's Syntaxes folder by install.sh.
+# Pkl (https://pkl-lang.org) for Tern's highlighter, loaded through `syntaxes` in plugin.toml.
 name: Pkl
 scope: source.pkl
 file_extensions: [pkl, pcf]

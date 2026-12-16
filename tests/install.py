@@ -115,16 +115,23 @@ esac
     installed = config / 'plugins/elide'
     assert (installed / 'plugin.toml').is_file()
     assert os.access(installed / 'bin/elide-tern-broker', os.X_OK)
-    grammar = config / 'syntaxes/Pkl.sublime-syntax'
-    assert grammar.is_symlink() and grammar.resolve() == (installed / 'syntaxes/Pkl.sublime-syntax').resolve()
+    # The package ships the grammar its manifest names; nothing is written to Tern's syntaxes folder.
+    assert 'syntaxes = ["syntaxes/Pkl.sublime-syntax"]\n' in manifest
+    assert (installed / 'syntaxes/Pkl.sublime-syntax').is_file()
+    syntaxes = config / 'syntaxes'
+    assert not syntaxes.exists(), list(syntaxes.iterdir())
     assert 'No elide on PATH' in result.stderr, result.stderr
     assert not any(scratch.iterdir()), list(scratch.iterdir())
 
-    # A user's own grammar is kept.
-    grammar.unlink()
+    # An earlier installer's grammar link, dangling here, is removed; a user's own grammar is kept.
+    syntaxes.mkdir()
+    grammar = syntaxes / 'Pkl.sublime-syntax'
+    grammar.symlink_to(root / 'gone/plugin/syntaxes/Pkl.sublime-syntax')
+    assert run().returncode == 0
+    assert not grammar.is_symlink() and not grammar.exists()
     grammar.write_text('own grammar\n')
     assert run().returncode == 0
-    assert not grammar.is_symlink() and grammar.read_text() == 'own grammar\n'
+    assert grammar.read_text() == 'own grammar\n'
 
     # A download that does not match SHA256SUMS installs nothing.
     log.unlink()
@@ -140,4 +147,4 @@ esac
     assert result.returncode != 0 and 'Apple Silicon' in result.stderr, result.stderr
     assert not log.exists()
 print('PASS: reproducible plugin package with SHA256SUMS, refused incomplete packs, '
-      'install through tern, grammar link, checksum and platform checks')
+      'install through tern, shipped grammar and legacy link removal, checksum and platform checks')
