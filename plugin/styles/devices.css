@@ -1,0 +1,89 @@
+/* The devices widget's card (`elide/devices`, `plugin/lib/devices.luau`): wider than Tern's 296 px,
+   roomier rows, and icon buttons. A plugin card's button is its label in markup with no attribute
+   to tell it apart, so the icon follows from the row's tone and the button's place, which
+   `devices.luau` sets to match:
+     ok        show, stop   (running emulator, booted simulator; a connected phone has show alone)
+     accent    stop         (an emulator started outside Tern)
+     muted     start        (stopped emulator, shut down simulator)
+     no tone   create       (a platform's header; `warn` when its list warned)
+     no tone   refresh, manager   (the last row, the only one with two buttons and no tone)
+   The label stays as the accessible text, drawn clear. Tern loads plugin images only as backgrounds,
+   so each theme kind gets a file in its icon ink (`assets/card/<icon>-<theme>.svg`). */
+.wgc[data-widget="elide/devices"] {
+  width: 380px;
+}
+.wgc[data-widget="elide/devices"] .wgc-plugin-row {
+  gap: 10px;
+  min-height: 28px;
+  line-height: 28px;
+}
+.wgc[data-widget="elide/devices"] .wgc-plugin-row .wgc-k {
+  max-width: 55%;
+}
+/* A platform's header: the one row without a tone (or `warn`) and with a single button. */
+.wgc[data-widget="elide/devices"] .wgc-plugin-row:is(:not([data-tone]), [data-tone="warn"]):has(> .wgc-plugin-act):not(:has(> .wgc-plugin-act:nth-of-type(2))) {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--l1);
+}
+.wgc[data-widget="elide/devices"] .wgc-plugin-row:is(:not([data-tone]), [data-tone="warn"]):has(> .wgc-plugin-act):not(:has(> .wgc-plugin-act:nth-of-type(2))) .wgc-k {
+  font-weight: 600;
+  color: var(--t1);
+}
+.wgc[data-widget="elide/devices"] .wgc-plugin-row .wgc-plugin-act {
+  width: 24px;
+  height: 24px;
+  margin-left: -6px;
+  padding: 0;
+  overflow: hidden;
+  color: transparent;
+  background-position: center;
+  background-size: 14px;
+  background-repeat: no-repeat;
+}
+.wgc[data-widget="elide/devices"] .wgc-plugin-row .wgc-plugin-act:hover {
+  background-color: var(--l1);
+}
+.wgc[data-widget="elide/devices"] .wgc-plugin-row .wgc-plugin-act:active {
+  background-color: var(--l2);
+}
+
+.wgc[data-widget="elide/devices"] .wgc-plugin-row[data-tone="ok"] > .wgc-plugin-act:nth-of-type(1) {
+  background-image: url("assets/card/show-light.svg");
+}
+.wgc[data-widget="elide/devices"] .wgc-plugin-row[data-tone="ok"] > .wgc-plugin-act:nth-of-type(2),
+.wgc[data-widget="elide/devices"] .wgc-plugin-row[data-tone="accent"] > .wgc-plugin-act:nth-of-type(1) {
+  background-image: url("assets/card/stop-light.svg");
+}
+.wgc[data-widget="elide/devices"] .wgc-plugin-row[data-tone="muted"] > .wgc-plugin-act:nth-of-type(1) {
+  background-image: url("assets/card/start-light.svg");
+}
+.wgc[data-widget="elide/devices"] .wgc-plugin-row:is(:not([data-tone]), [data-tone="warn"]) > .wgc-plugin-act:nth-of-type(1) {
+  background-image: url("assets/card/create-light.svg");
+}
+.wgc[data-widget="elide/devices"] .wgc-plugin-row:not([data-tone]):has(> .wgc-plugin-act:nth-of-type(2)) > .wgc-plugin-act:nth-of-type(1) {
+  background-image: url("assets/card/refresh-light.svg");
+}
+.wgc[data-widget="elide/devices"] .wgc-plugin-row:not([data-tone]):has(> .wgc-plugin-act:nth-of-type(2)) > .wgc-plugin-act:nth-of-type(2) {
+  background-image: url("assets/card/manager-light.svg");
+}
+
+html[data-theme="dark"] .wgc[data-widget="elide/devices"] .wgc-plugin-row[data-tone="ok"] > .wgc-plugin-act:nth-of-type(1) {
+  background-image: url("assets/card/show-dark.svg");
+}
+html[data-theme="dark"] .wgc[data-widget="elide/devices"] .wgc-plugin-row[data-tone="ok"] > .wgc-plugin-act:nth-of-type(2),
+html[data-theme="dark"] .wgc[data-widget="elide/devices"] .wgc-plugin-row[data-tone="accent"] > .wgc-plugin-act:nth-of-type(1) {
+  background-image: url("assets/card/stop-dark.svg");
+}
+html[data-theme="dark"] .wgc[data-widget="elide/devices"] .wgc-plugin-row[data-tone="muted"] > .wgc-plugin-act:nth-of-type(1) {
+  background-image: url("assets/card/start-dark.svg");
+}
+html[data-theme="dark"] .wgc[data-widget="elide/devices"] .wgc-plugin-row:is(:not([data-tone]), [data-tone="warn"]) > .wgc-plugin-act:nth-of-type(1) {
+  background-image: url("assets/card/create-dark.svg");
+}
+html[data-theme="dark"] .wgc[data-widget="elide/devices"] .wgc-plugin-row:not([data-tone]):has(> .wgc-plugin-act:nth-of-type(2)) > .wgc-plugin-act:nth-of-type(1) {
+  background-image: url("assets/card/refresh-dark.svg");
+}
+html[data-theme="dark"] .wgc[data-widget="elide/devices"] .wgc-plugin-row:not([data-tone]):has(> .wgc-plugin-act:nth-of-type(2)) > .wgc-plugin-act:nth-of-type(2) {
+  background-image: url("assets/card/manager-dark.svg");
+}
