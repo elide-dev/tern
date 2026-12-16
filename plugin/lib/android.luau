@@ -1,4 +1,5 @@
 local apps = require("./apps")
+local devices = require("./devices")
 local ios = require("./ios")
 local settings = require("./config")
 local ui = tern.ui
@@ -17,6 +18,18 @@ local FRAMES = {
   { value = "rounded", label = "Rounded corners", detail = "No frame; the screen inset, with rounded corners" },
   { value = "raw", label = "Screen only", detail = "The plain rectangular screen" },
 }
+
+-- The device of the last run Elide announced, shared by every window: `{ platform, name?, serial?,
+-- udid?, physical, time }` (`time` in unix seconds, the marker's).
+local LAST = "devices:last-run"
+-- The devices widget's state: a manager without a pane, so the manager's actions run on it as
+-- they are. It lists on its own (`poll`) while the widget is in the bar.
+local widget = { widget = true }
+
+-- Lists again at the widget's next tick: devices may have changed.
+local function touch()
+  widget.polled = nil
+end
 
 local function frame_style()
   local chosen = tern.kv.get(FRAME)
@@ -157,7 +170,34 @@ local function render_pairing(cx, state)
   cx.canvas:set(state.pane, { view = ui.node("col", { role = "android-manager", gap = "md" }, view) })
 end
 
+-- What `devices` reads from the widget's state.
+local function snapshot(state)
+  local section = state.ios or {}
+  return {
+    last = widget.last,
+    android = {
+      listed = state.avds ~= nil,
+      failed = state.failed == true,
+      message = state.message,
+      avds = state.avds or {},
+      devices = state.devices or {},
+    },
+    ios = {
+      listed = section.listed == true,
+      failed = section.failed == true,
+      message = section.message,
+      simulators = section.simulators or {},
+      devices = section.devices or {},
+    },
+  }
+end
+
 local function render(cx, state)
+  -- The widget draws from its state at Tern's next render.
+  if state.widget then
+    tern.chrome.refresh()
+    return
+  end
   if not state.pane or not alive(cx, state) then
     return
   end
@@ -354,7 +394,56 @@ local function request(cx, state, command, arguments, callback, failure)
   end
 end
 
+-- Lists the devices into the widget's state. The Android list runs on a state of its own, so a
+-- manager's action is never refused as busy meanwhile; a failure (no SDK) shows in the widget's
+-- tooltip rather than as a toast at each poll.
+local function poll(cx)
+  widget.polled = tern.now()
+  if cx.hosts:current().kind ~= "local" then
+    if not widget.remote then
+      widget.remote = true
+      tern.chrome.refresh()
+    end
+    return
+  end
+  widget.remote = false
+  -- Another window may have recorded a later run.
+  local stored = tern.kv.get(LAST)
+  if
+    type(stored) == "table"
+    and type(stored.time) == "number"
+    and (not widget.last or stored.time >= widget.last.time)
+  then
+    widget.last = stored
+  end
+  ios.refresh(cx, widget, true)
+  widget.generation = (widget.generation or 0) + 1
+  local generation = widget.generation
+  request(cx, {}, "list", {}, function(current, value)
+    if widget.generation ~= generation then
+      return
+    end
+    widget.sdk, widget.avds, widget.devices = value.sdk, value.avds or {}, value.devices or {}
+    widget.failed = false
+    widget.message = value.warnings and #value.warnings > 0 and table.concat(value.warnings, "\n") or nil
+    render(current, widget)
+  end, function(current, message)
+    if widget.generation ~= generation then
+      return
+    end
+    widget.failed, widget.message, widget.avds, widget.devices = true, message, {}, {}
+    if current then
+      render(current, widget)
+    end
+  end)
+end
+
 refresh = function(cx, state)
+  if state.widget then
+    poll(cx)
+    return
+  end
+  touch()
   ios.refresh(cx, state)
   request(cx, state, "list", {}, function(current, value)
     state.sdk, state.avds, state.devices, state.project =
@@ -365,10 +454,37 @@ refresh = function(cx, state)
   end)
 end
 
+-- Records `device` (`{ ios?, name?, serial?, udid?, physical? }`) as the last run's, unless a
+-- later run is recorded. A marker whose emulator is not shown yet is listed again every 2 s; it is
+-- recorded once.
+local function ran(device, time)
+  local last = widget.last
+  if
+    last
+    and (
+      last.time > time
+      or (last.time == time and last.name == device.name and last.serial == device.serial and last.udid == device.udid)
+    )
+  then
+    return
+  end
+  widget.last = {
+    platform = device.ios and "ios" or "android",
+    name = device.name,
+    serial = device.serial,
+    udid = device.udid,
+    physical = device.physical == true,
+    time = time,
+  }
+  tern.kv.set(LAST, widget.last)
+  touch()
+end
+
 local function mutate(cx, state, command, arguments)
   request(cx, state, command, arguments, function(current, value)
     current:toast("info", value.message or "Done.")
-    if state.pane then
+    touch()
+    if state.pane or state.widget then
       refresh(current, state)
     end
   end)
@@ -819,6 +935,7 @@ local function offer_stop(cx, name)
     offer_close(current, "Emulator " .. name, "Stop emulator " .. name, "Keep the emulator running", function(fresh)
       request(fresh, state, "stop", { "--name", name, "--serial", serial }, function(done, result)
         done:toast("info", result.message or ("Stopped " .. name .. "."))
+        touch()
         for _, entry in entries do
           refresh(done, entry)
         end
@@ -1304,23 +1421,27 @@ local STARTED_SECONDS = 120
 
 -- Shows AVD `name` beside `pane` once adb lists its emulator and it advertises a display. A
 -- booting emulator registers seconds after `start --held` returns, hence `tries`, two seconds
--- apart. `sdk` is the SDK Elide used, so the lookup asks the same adb.
-local function show_started(cx, pane, name, sdk, tries)
+-- apart. `sdk` is the SDK Elide used, so the lookup asks the same adb. A listed emulator is recorded
+-- as the last run's device (`time` is the marker's); a marker alone is not, as tests leak them.
+local function show_started(cx, pane, name, sdk, tries, time)
   local arguments = {}
   if type(sdk) == "string" and not (configuration() or {}).android_sdk then
     arguments = { "--sdk", sdk }
   end
   request(cx, {}, "list", arguments, function(current, value)
     for _, avd in value.avds or {} do
-      if avd.name == name and avd.serial and avd.embeddable then
-        show(current, { name = name, serial = avd.serial }, nil, nil, pane, true)
-        return
+      if avd.name == name and avd.serial then
+        ran({ name = name, serial = avd.serial }, time)
+        if avd.embeddable then
+          show(current, { name = name, serial = avd.serial }, nil, nil, pane, true)
+          return
+        end
       end
     end
     if tries > 1 then
       tern.timer(2000, function(fresh)
         if fresh and fresh.session:pane(pane) then
-          show_started(fresh, pane, name, sdk, tries - 1)
+          show_started(fresh, pane, name, sdk, tries - 1, time)
         end
       end)
     end
@@ -1333,8 +1454,8 @@ end
 
 -- Shows physical device `serial` beside `pane`, mirrored over the same adb as `sdk`, once adb lists
 -- it ready: a phone still asking to allow USB debugging is `unauthorized`, hence `tries`, two
--- seconds apart.
-local function show_attached(cx, pane, serial, sdk, tries)
+-- seconds apart. A listed device is recorded as the last run's.
+local function show_attached(cx, pane, serial, sdk, tries, time)
   local arguments = {}
   if type(sdk) ~= "string" or (configuration() or {}).android_sdk then
     sdk = nil
@@ -1344,6 +1465,7 @@ local function show_attached(cx, pane, serial, sdk, tries)
   request(cx, {}, "list", arguments, function(current, value)
     for _, device in value.devices or {} do
       if device.serial == serial and device.state == "device" then
+        ran({ name = device.name, serial = serial, physical = true }, time)
         show(current, { name = device.name, serial = serial, physical = true, sdk = sdk }, nil, nil, pane, true)
         return
       end
@@ -1351,7 +1473,7 @@ local function show_attached(cx, pane, serial, sdk, tries)
     if tries > 1 then
       tern.timer(2000, function(fresh)
         if fresh and fresh.session:pane(pane) then
-          show_attached(fresh, pane, serial, sdk, tries - 1)
+          show_attached(fresh, pane, serial, sdk, tries - 1, time)
         end
       end)
     end
@@ -1381,13 +1503,18 @@ function M.watch_started(cx)
         elseif cx.session:pane(marker.pane) then
           pcall(tern.fs.remove, path)
           if marker.physical == true then
-            show_attached(cx, marker.pane, marker.serial, marker.sdk, 30)
+            show_attached(cx, marker.pane, marker.serial, marker.sdk, 30, marker.time)
           else
-            show_started(cx, marker.pane, marker.name, marker.sdk, 30)
+            show_started(cx, marker.pane, marker.name, marker.sdk, 30, marker.time)
           end
         end
       end
     end
+  end
+  -- The widget lists while Tern renders it (it is in the bar), every 15 s or at once after a change.
+  if widget.wanted and (not widget.polled or tern.now() - widget.polled >= 15000) then
+    widget.wanted = false
+    poll(cx)
   end
   tern.timer(1000, function(current)
     if current then
@@ -1402,7 +1529,8 @@ function M.open(cx, context, target)
   end
   for _, canvas in cx.canvas:list() do
     local existing = canvas.owner == tern.plugin.id and (entries[canvas.pane] or tern.kv.get(key(cx, canvas.pane)))
-    if existing and (existing.context and existing.context.root or "") == (context and context.root or "") then
+    local same = existing and (existing.context and existing.context.root or "") == (context and context.root or "")
+    if same then
       existing.pane = canvas.pane
       entries[canvas.pane] = existing
       cx.layout:focus(canvas.pane)
@@ -1444,7 +1572,11 @@ function M.install(config, path, runtime)
     entries = entries,
     frame_style = frame_style,
     local_host = local_host,
+    ran = ran,
+    touch = touch,
   })
+  local stored = tern.kv.get(LAST)
+  widget.last = type(stored) == "table" and stored or nil
   -- QR modules are 6 px with a 4-module quiet zone, black on white in either theme: a scanner
   -- needs dark on light.
   local widths = {}
@@ -1549,45 +1681,77 @@ function M.install(config, path, runtime)
       end,
     })
   end
-  tern.on("canvas_action", function(event, cx)
-    local state = entries[event.pane]
-    if not state then
-      return false
-    end
+  -- A manager's button `act`, from its canvas or the widget's card (whose button ids are the same).
+  local function perform(cx, state, act)
     if state.busy then
-      return true
+      return
     end
-    if string.sub(event.act, 1, 4) == "ios-" then
-      ios.action(cx, state, event.act)
-      return true
+    if string.sub(act, 1, 4) == "ios-" then
+      ios.action(cx, state, act)
+      return
     end
-    if event.act == "refresh" then
+    if act == "refresh" then
       refresh(cx, state)
-    elseif event.act == "frame" then
+    elseif act == "frame" then
       choose_frame(cx, state)
     elseif not state.failed then
-      if event.act == "create" then
+      if act == "create" then
         create(cx, state)
-      elseif event.act == "configured" then
+      elseif act == "configured" then
         mutate(cx, state, "create", {})
-      elseif event.act == "pair" then
+      elseif act == "pair" then
         start_pairing(cx, state)
-      elseif event.act == "pair-back" then
+      elseif act == "pair-back" then
         stop_pairing(state)
         refresh(cx, state)
       else
-        local command, index = string.match(event.act, "^(%a+)%-(%d+)$")
+        local command, index = string.match(act, "^(%a+)%-(%d+)$")
         local waiting = command == "paircode" and state.pairing and state.pairing.devices[tonumber(index)]
         local device = command == "mirror" and state.devices and state.devices[tonumber(index)]
         local avd = index and state.avds and state.avds[tonumber(index)]
         if waiting then
           pair_with_code(cx, state, waiting)
         elseif device and device.state == "device" then
-          show(cx, { name = device.name, serial = device.serial, physical = true }, state.pane)
+          show(cx, { name = device.name, serial = device.serial, physical = true }, state.pane, state.context)
         elseif avd and (command == "start" or command == "stop" or command == "delete" or command == "show") then
           selected(cx, state, command, avd)
         end
       end
+    end
+  end
+  tern.on("canvas_action", function(event, cx)
+    local state = entries[event.pane]
+    if not state then
+      return false
+    end
+    perform(cx, state, event.act)
+    return true
+  end)
+  -- Offered to the widget bar (palette › Edit widgets…) as `elide/devices`; its card has the
+  -- manager's per-device buttons.
+  tern.chrome.widget("devices", {
+    name = "Elide devices",
+    description = "The device the next Elide run uses, on the platform of the last run, with start, stop and show for each device",
+    icon = "smartphone",
+    render = function()
+      widget.wanted = true
+      if widget.remote then
+        return nil
+      end
+      return devices.view(snapshot(widget))
+    end,
+  })
+  tern.on("widget_action", function(event, cx)
+    if event.widget ~= "devices" then
+      return false
+    end
+    if not local_host(cx) then
+      return true
+    end
+    if event.act == "manager" then
+      M.open(cx)
+    else
+      perform(cx, widget, event.act)
     end
     return true
   end)

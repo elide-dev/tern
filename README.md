@@ -234,6 +234,15 @@ or other terminals; its tooltip names the SDK. A line under the list counts virt
 and connected physical devices. Deletion asks for confirmation and refuses running or locked
 devices; creation never overwrites an existing device.
 
+The **Elide devices** widget (palette › Edit widgets…, `elide/devices`) names in the widget bar
+the device the next Elide run uses, on the platform (Android or iOS) of the last run Elide
+announced: the one attached device or booted simulator, the last run's when several are, else the
+project's own, which Elide starts. Its card lists both platforms, the shown one first, with the
+manager's icon buttons: create on each platform, show and stop on running devices, start on
+stopped ones, then refresh and the device manager (for Wi-Fi pairing, delete and the frame
+style). Its lists refresh every 15 s while it is in the bar, and at once after a run or a change
+made from Tern.
+
 The project menu and workspace toolbar offer **Show device manager** for the project.
 This evaluates the project's Android configuration using the configured Elide runtime;
 workspaces with multiple Android members show a member picker. A header button creates the

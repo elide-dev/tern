@@ -54,6 +54,7 @@ test-plain:
 	$(LUA) tests/shell.lua
 	$(LUA) tests/broker.lua
 	$(LUA) tests/apps.lua
+	$(LUA) tests/devices.lua
 	$(LUA) tests/config.lua
 	$(MAKE) test-android-unit
 	$(MAKE) test-ios-unit
@@ -215,6 +216,10 @@ test-run-apps: broker
 .PHONY: test-device-tabs
 test-device-tabs: broker
 	python3 -u tests/device_tabs.py
+
+.PHONY: test-device-widget
+test-device-widget: broker
+	python3 -u tests/device_widget.py
 
 .PHONY: test-install
 test-install:

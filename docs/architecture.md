@@ -368,12 +368,31 @@ panes. The manager uses quiet icon-only `ui.button`s with tooltips; below the li
 counts virtual devices (and running ones) and connected physical devices, or says how a phone
 appears. Other text shows only for warnings and errors.
 
+The devices widget (`tern.chrome.widget("devices", …)` in `android.luau`, `elide/devices`) lists
+into a manager state without a pane (`widget`): `render` on it calls `tern.chrome.refresh()`,
+and the widget's `render` formats it with `plugin/lib/devices.luau`, a pure module in the subset
+Luau shares with Lua 5.4 (`tests/devices.lua`): the chip, the platform's mark, and the card. The
+card's button ids are the manager's `canvas_action` acts, so `widget_action` runs the same
+`perform` on the widget's state; `manager` opens the manager. Tern draws a plugin card 296 px
+wide with each button as its label and no attribute naming it, so `styles/devices.css` widens
+the card (`.wgc[data-widget="elide/devices"]`) and paints each button's icon
+(`assets/card/<icon>-<theme>.svg`, backgrounds since Tern loads plugin images no other way) from
+its row's `data-tone` and its place in the row; `devices.luau` sets tones and button orders to
+match, and `tests/devices.lua` pins them. The card keeps its 32 rows by dropping the other
+platform's devices first. The last run's device is recorded once a marker's device is listed
+(`ran`), as `devices:last-run` in plugin kv, shared by every window; it picks the platform shown
+and stands in for the project's device, which the plugin does not resolve. The widget lists
+through `android.watch_started`'s timer while Tern renders it (`widget.wanted`): every 15 s, or
+at the next tick after a run, a manager action or a refresh (`touch`). Its Android `list` runs on
+a throwaway state with its own failure handler (no toast per poll), its iOS list with
+`ios.refresh(…, quiet)`, so neither marks clicked actions busy.
+
 ## iOS simulators
 
 `plugin/lib/ios.luau` adds an iOS section to the device manager canvas `android.luau` owns
 (`M.install` hands it the manager's `button`, `device_row`, `render`, `alive`, `show`,
-`simulator_pane`, `screen_tab`, `held`, `offer_close`, `entries`, `frame_style` and
-`local_host`), its five palette commands, and the stop offer when a
+`simulator_pane`, `screen_tab`, `held`, `offer_close`, `entries`, `frame_style`, `local_host`,
+and the devices widget's `ran` and `touch`), its five palette commands, and the stop offer when a
 simulator pane closes. Its `list` runs beside the Android one, so a missing Android SDK leaves
 it working. Display panes go through `android.luau`'s `show` with `{ ios, udid, name, start }`,
 recorded under `ios:<UDID>` and matched by the title `NAME · <8 UDID digits>`. A run's simulator

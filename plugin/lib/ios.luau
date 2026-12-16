@@ -85,18 +85,24 @@ function M.argv(device, frame)
 end
 
 -- Lists the simulators and paired devices into `state.ios`, independent of the Android list, so a
--- machine without an Android SDK still shows them. A newer refresh supersedes one in flight.
-function M.refresh(cx, state)
+-- machine without an Android SDK still shows them. A newer refresh supersedes one in flight. A
+-- `quiet` one (the widget's background list) leaves `busy` to the actions clicked meanwhile.
+function M.refresh(cx, state, quiet)
   local ios = section_state(state)
   ios.generation = (ios.generation or 0) + 1
   local generation = ios.generation
-  ios.busy = true
+  if not quiet then
+    ios.busy = true
+  end
   local function settle(current, value, message, failed)
     if ios.generation ~= generation then
       return
     end
-    ios.simulators, ios.devices, ios.message, ios.failed, ios.busy =
-      value.simulators or {}, value.devices or {}, message, failed, false
+    ios.simulators, ios.devices, ios.message, ios.failed, ios.listed =
+      value.simulators or {}, value.devices or {}, message, failed, true
+    if not quiet then
+      ios.busy = false
+    end
     if current and hooks.alive(current, state) then
       hooks.render(current, state)
     end
@@ -118,6 +124,7 @@ end
 
 -- Refreshes the iOS half of every open manager.
 local function refresh_all(cx)
+  hooks.touch()
   for _, entry in hooks.entries do
     if entry.pane then
       M.refresh(cx, entry)
@@ -448,6 +455,7 @@ function M.watch_started(cx)
         for _, simulator in value.simulators or {} do
           if simulator.udid == newest.udid and simulator.state == "Booted" then
             local device = { ios = true, udid = newest.udid, name = newest.name }
+            hooks.ran(device, newest.time)
             hooks.show(current, device, hooks.simulator_pane(current, newest.pane), nil, newest.pane, true)
             return
           end
