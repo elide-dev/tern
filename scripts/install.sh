@@ -27,17 +27,16 @@ main() {
   (cd "$work" && shasum -a 256 -c SHA256SUMS >/dev/null)
   tar -xzf "$work/$archive" -C "$work"
   tern plugin install --force "$work/elide"
-  # Pkl highlighting: Tern loads grammars from its Syntaxes folder. Link ours unless the user keeps their own.
-  plugins=$(tern plugin dir)
-  syntaxes="$(dirname "$plugins")/syntaxes"
-  mkdir -p "$syntaxes"
-  if [ ! -e "$syntaxes/Pkl.sublime-syntax" ] || [ -L "$syntaxes/Pkl.sublime-syntax" ]; then
-    ln -sfn "$plugins/elide/syntaxes/Pkl.sublime-syntax" "$syntaxes/Pkl.sublime-syntax"
+  # The plugin ships the Pkl grammar itself (plugin.toml `syntaxes`). Earlier installers linked it into
+  # Tern's syntaxes folder, where the link outranks the plugin's grammar and dangles once its target goes.
+  legacy="$(dirname "$(tern plugin dir)")/syntaxes/Pkl.sublime-syntax"
+  if [ -L "$legacy" ]; then
+    rm -f "$legacy"
   fi
   if ! command -v elide >/dev/null 2>&1; then
     echo "No elide on PATH: install Elide (https://elide.dev), or set \`runtime\` in the plugin's config.json." >&2
   fi
-  echo "Installed the Elide plugin ($tag). Restart Tern once to load Pkl highlighting."
+  echo "Installed the Elide plugin ($tag)."
 }
 
 main "$@"

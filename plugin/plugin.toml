@@ -6,6 +6,7 @@ description = "Embedded polyglot runtime sessions for Tern."
 window = "window.luau"
 host = "host.luau"
 styles = ["styles/source.css", "styles/compose.css", "styles/icons.css", "styles/devices.css"]
+syntaxes = ["syntaxes/Pkl.sublime-syntax"]
 
 [[lenses]]
 id = "json"

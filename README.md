@@ -12,7 +12,7 @@ remain follow-up work.
 
 ## Install
 
-On macOS with Apple Silicon, with Tern 0.9.27 or newer and an `elide` on `PATH` whose
+On macOS with Apple Silicon, with Tern 0.9.58 or newer and an `elide` on `PATH` whose
 `elide tern --help` lists `repl`, `project` and `debug`:
 
 ```sh
@@ -55,7 +55,7 @@ release-please pull request that the **Release** workflow opens when run by hand
 ## Development
 
 Requires Rust via rustup (this checkout pins the nightly required by `../elide`), Cap'n Proto
-(capnp compiler), Python 3, Tern 0.9.27 or newer, Bun, StyLua 2.5.2 and Lua 5.4 (`mise install` provides both).
+(capnp compiler), Python 3, Tern 0.9.58 or newer, Bun, StyLua 2.5.2 and Lua 5.4 (`mise install` provides both).
 Native SDK execution
 supports macOS arm64 and Linux amd64, subject to the selected SDK's deployment requirements.
 The configured runtime must support `elide tern`; `make link` builds the helpers and links the plugin. The broker links
