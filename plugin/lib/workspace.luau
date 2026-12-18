@@ -66,6 +66,7 @@ local function controls(context, file)
     separator(),
     ui.node("buttons", { variant = "toolbar", label = "Build and execution", role = "project-execution" }, {
       button("Build project", "build", "wrench"),
+      button("Profile next build", "profile", "flame"),
       button("Run tests", "test", "play"),
       button("Run project", "run", "run"),
       button(debug_title, "debug", "bug"),

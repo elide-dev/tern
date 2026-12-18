@@ -240,6 +240,24 @@ check("older report", { diagnostics.report({ version = 1, diagnostics = {} }).fi
 
 -- Links round-trip through the elide:// parser.
 local links = dofile(here .. "/../plugin/lib/links.luau")
+-- The build profile a report names: absolute paths only, spaces kept.
+check(
+  "trace",
+  diagnostics.trace({ trace = "/w/My Project/.dev/telemetry/build 1.trace.json" }, links.absolute),
+  "/w/My Project/.dev/telemetry/build 1.trace.json"
+)
+check("no trace", diagnostics.trace({}, links.absolute), nil)
+check("trace not a string", diagnostics.trace({ trace = 5 }, links.absolute), nil)
+check("relative trace", diagnostics.trace({ trace = "relative.json" }, links.absolute), nil)
+check("no report", diagnostics.trace(nil, links.absolute), nil)
+-- Of the reports that appeared during a command, its own: the only one, else the one naming its pane.
+local solo = {}
+check("own: only report", diagnostics.own({ solo }, 2), solo)
+local first, second = { pane = 1 }, { pane = 2 }
+check("own: by pane", diagnostics.own({ first, second }, 2), second)
+check("own: none name a pane", diagnostics.own({ {}, {} }, 2), nil)
+check("own: two name the pane", diagnostics.own({ { pane = 2 }, { pane = 2 } }, 2), nil)
+check("own: no reports", diagnostics.own({}, 2), nil)
 local parsed = links.parse(diagnostics.link({ path = "/p/Workspace's λ/A.java", line = 2, col = 5 }))
 check("link parses", parsed, { action = "source", path = "/p/Workspace's λ/A.java", line = 2, col = 5 })
 
