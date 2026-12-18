@@ -105,12 +105,26 @@ end
 -- Records how an `elide <command>` line ended in `pane`, in the project the pane is in; the
 -- caller refreshes the chrome. `detail`, when given, follows the outcome after a middle dot
 -- ("Build failed · 3 errors"); `success`, when given, names a success in place of the
--- command's usual word ("Up to date" for an install that fetched nothing). A nil `command`
--- forgets the last outcome: the line's end said nothing about it.
-function M.finished(pane, command, status, detail, success)
+-- command's usual word ("Up to date" for an install that fetched nothing); `trace` is the build
+-- profile the run exported. A nil `command` forgets the last outcome: the line's end said nothing
+-- about it.
+function M.finished(pane, command, status, detail, success, trace)
   results[pane] = if command
-    then { command = command, status = status, detail = detail, success = success, root = M.root_of(pane) }
+    then {
+      command = command,
+      status = status,
+      detail = detail,
+      success = success,
+      trace = trace,
+      root = M.root_of(pane),
+    }
     else nil
+end
+
+-- The build profile of the last outcome in `pane`, or nil.
+function M.trace(pane)
+  local result = results[pane]
+  return result and result.trace or nil
 end
 
 -- The root of the project detected for `pane`, or nil.
@@ -177,6 +191,9 @@ function M.status(pane)
     local last = outcome(pane.pane, record.project.root)
     if last then
       table.insert(segments, last)
+      if results[pane.pane].trace then
+        table.insert(segments, { text = "Build profile", icon = "flame", command = "plugin.elide.open_profile" })
+      end
     end
     return segments
   end
@@ -221,6 +238,16 @@ function M.widget(pane)
       tone = last.tone,
       actions = { { id = command, label = AGAIN[command] } },
     })
+    local trace = results[pane.pane].trace
+    if trace then
+      table.insert(rows, {
+        id = "profile",
+        label = "Profile",
+        text = string.match(trace, "([^/]+)$") or trace,
+        href = source.file_url(trace),
+        actions = { { id = "profile", label = "Open build profile" }, { id = "copy-profile", label = "Copy path" } },
+      })
+    end
   end
   table.insert(rows, {
     id = "start",

@@ -4,6 +4,14 @@
 
 local M = {}
 
+-- Run before a build that was asked to be profiled: capture is on for this process whatever the
+-- environment's on/off value, a destination it names is kept, and ELIDE_TERN_PROFILE_ONCE holds
+-- the value the Build page gives back to later builds.
+M.PROFILE_PRELUDE = 'ELIDE_TERN_PROFILE_ONCE="${ELIDE_BUILD_TELEMETRY-}"; export ELIDE_TERN_PROFILE_ONCE; '
+  .. 'v=$ELIDE_TERN_PROFILE_ONCE; v=${v#"${v%%[![:space:]]*}"}; v=${v%"${v##*[![:space:]]}"}; '
+  .. 'case "$v" in ""|0|[Ff][Aa][Ll][Ss][Ee]|[Oo][Ff][Ff]|[Nn][Oo]|[Nn]) ELIDE_BUILD_TELEMETRY=1;; esac; '
+  .. "export ELIDE_BUILD_TELEMETRY; "
+
 -- `elide` global options that take their value as the next word (`-p DIR`, `--env-file FILE`).
 -- Options declared with `require_equals` take theirs only as `--name=value` and are not listed.
 local VALUED = {}

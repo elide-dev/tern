@@ -119,15 +119,16 @@ local HOLD_ALWAYS = '"$@"; status=$?; if [ "$status" -eq 0 ]; then note=Done; '
   .. 'printf "\\n\\033[2m%s. Press Enter to close.\\033[0m" "$note"; read -r _; exit 0'
 
 -- Opens `argv` in a terminal beside `target` (else a new tab). `hold`: true keeps the pane after a
--- failure, "always" after any exit.
-local function terminal(cx, argv, cwd, target, hold, dir)
+-- failure, "always" after any exit. `prelude`: a POSIX sh snippet run before the command.
+local function terminal(cx, argv, cwd, target, hold, dir, prelude)
   local command = {}
   for _, value in argv do
     table.insert(command, quote(value))
   end
   local line = table.concat(command, " ")
-  if hold then
-    line = "/bin/sh -c " .. quote(if hold == "always" then HOLD_ALWAYS else HOLD) .. " elide " .. line
+  if hold or prelude then
+    local script = if hold == "always" then HOLD_ALWAYS elseif hold then HOLD else 'exec "$@"'
+    line = "/bin/sh -c " .. quote((prelude or "") .. script) .. " elide " .. line
   end
   local spec = { cwd = cwd, command = "exec " .. line }
   local pane
@@ -331,7 +332,8 @@ end
 
 -- Opens `<runtime> <command>` (build, run) for the project right of `target`: the command's full
 -- page when the runtime's `<command> --help` lists `--surface`, else its plain output.
--- `options.args` follow the command, and `options.cwd` replaces the project root.
+-- `options.args` follow the command, `options.cwd` replaces the project root and `options.prelude`
+-- runs first (a POSIX sh snippet).
 local function runtime_action(cx, context, command, target, opened, options)
   if not local_host(cx) then
     return
@@ -352,12 +354,24 @@ local function runtime_action(cx, context, command, target, opened, options)
     end
     -- A full page stays until it is closed; plain output (an older runtime) would close with
     -- its program, so its pane waits for Enter.
-    local pane = terminal(current, argv, options.cwd or context.root, target, if screen then nil else "always")
+    local pane = terminal(
+      current,
+      argv,
+      options.cwd or context.root,
+      target,
+      if screen then nil else "always",
+      nil,
+      options.prelude
+    )
     if later and opened then
       opened(current, pane)
     end
     return pane
   end)
+end
+
+local function profile_build(cx, context, target, opened)
+  return runtime_action(cx, context, "build", target, opened, { prelude = shell.PROFILE_PRELUDE })
 end
 
 -- Run: the Run page for the project, right of the workspace's bottom terminal (`bottom`) when it
@@ -434,7 +448,8 @@ end
 
 -- The page each project's Build, Run, Install and Toolchains opened from the project menu or the palette, by
 -- root and command (`true` while it opens): asking again focuses it while it is open, instead of
--- starting a second, concurrent one.
+-- starting a second, concurrent one. Profile next build always starts a build: the open page's
+-- rebuilds are not profiled.
 local action_panes = {}
 
 local function project_action(cx, context, command)
@@ -443,7 +458,7 @@ local function project_action(cx, context, command)
   if pane == true then
     return
   end
-  local info = type(pane) == "number" and cx.session:pane(pane)
+  local info = command ~= "profile" and type(pane) == "number" and cx.session:pane(pane)
   if info and info.exited == nil then
     cx.layout:focus(pane)
     return
@@ -454,6 +469,7 @@ local function project_action(cx, context, command)
   end
   local result = if command == "run"
     then run_project(cx, context, nil, opened)
+    elseif command == "profile" then profile_build(cx, context, nil, opened)
     else runtime_action(cx, context, command, nil, opened)
   if result ~= false then
     action_panes[key] = result or nil
@@ -806,6 +822,7 @@ workspace.install({
   build = function(cx, context, target, opened)
     return runtime_action(cx, context, "build", target, opened)
   end,
+  profile = profile_build,
   run = run_project,
   test = function(cx, context, target, opened)
     return launch_job(cx, "test", context.root, context.root, target, opened)
@@ -891,6 +908,7 @@ local function project_menu(context, cx)
   end
   local items = {
     { label = "Build project", value = "build", icon = "wrench" },
+    { label = "Profile next build", value = "profile", icon = "flame" },
     { label = "Run project", value = "run", icon = "run" },
     { label = "Run tests", value = "test", icon = "play" },
     { label = "Install dependencies", value = "install", icon = "download" },
@@ -921,6 +939,7 @@ local function project_menu(context, cx)
         launch_job(current, "test", context.root, context.root)
       elseif
         item.value == "build"
+        or item.value == "profile"
         or item.value == "run"
         or item.value == "install"
         or item.value == "toolchain"
@@ -1052,6 +1071,7 @@ tern.command({
 for _, action in
   {
     { "build", "Build project", "wrench" },
+    { "profile_build", "Profile next build", "flame", "profile" },
     { "run", "Run project", "run" },
     { "toolchain", "Manage toolchains", "box" },
     { "info", "Project info", "info", "project info" },
@@ -1129,10 +1149,41 @@ tern.chrome.widget("project", {
   icon = "bolt",
   render = project.widget,
 })
+-- The build profile of the focused pane's last build, or nil with a toast.
+local function profile_path(cx)
+  local pane = cx.session:focused()
+  local trace = pane and project.trace(pane)
+  if not trace or not tern.fs.exists(trace) then
+    cx:toast("info", "No build profile for this pane's last build.")
+    return nil
+  end
+  return trace
+end
+
+local function open_profile(cx)
+  local trace = profile_path(cx)
+  if trace then
+    cx:open(trace)
+  end
+end
+
+tern.command({ id = "open_profile", title = "Open build profile", icon = "flame", run = open_profile })
+
 -- A button of the project widget's card: its id is the project action to run.
 tern.on("widget_action", function(ev, cx)
   if ev.widget ~= "project" then
     return false
+  end
+  if ev.act == "profile" then
+    open_profile(cx)
+    return true
+  elseif ev.act == "copy-profile" then
+    local trace = profile_path(cx)
+    if trace then
+      cx:copy(trace)
+      cx:toast("success", "Copied the profile path.")
+    end
+    return true
   end
   detect(cx, function(context, current)
     local act = ev.act
@@ -1172,7 +1223,10 @@ local function report_runs(root, kind)
   return runs, dir
 end
 
--- The decoded report of the one run the command in `pane` wrote, or nil.
+-- The most reports `fresh_report` reads, bounding the work inside the handler's budget.
+local MAX_FRESH = 4
+
+-- The decoded report of the run the command in `pane` wrote, or nil (see `diagnostics.own`).
 local function fresh_report(pane)
   local before = runs_before[pane]
   runs_before[pane] = nil
@@ -1181,22 +1235,25 @@ local function fresh_report(pane)
   end
   local file = REPORTS[before.kind]
   local runs, dir = report_runs(before.root, before.kind)
-  local fresh = nil
+  local fresh = {}
   for name in runs do
     if not before.runs[name] and tern.fs.exists(dir .. "/" .. name .. "/" .. file) then
-      if fresh then
+      table.insert(fresh, name)
+      if #fresh > MAX_FRESH then
         return nil
       end
-      fresh = name
     end
   end
-  if not fresh then
-    return nil
+  local decoded = {}
+  for _, name in fresh do
+    local ok, report = pcall(function()
+      return tern.json.decode(tern.fs.read(dir .. "/" .. name .. "/" .. file, REPORT_BYTES))
+    end)
+    if ok and report then
+      table.insert(decoded, report)
+    end
   end
-  local ok, decoded = pcall(function()
-    return tern.json.decode(tern.fs.read(dir .. "/" .. fresh .. "/" .. file, REPORT_BYTES))
-  end)
-  return ok and decoded or nil
+  return diagnostics.own(decoded, pane)
 end
 
 -- The shell status the report the command in `pane` wrote stands for, or nil without one: what
@@ -1286,9 +1343,14 @@ tern.on("command_finished", function(ev, cx)
     end
     status = ev.status
   end
-  local detail, success = nil, nil
+  local detail, success, trace = nil, nil, nil
   if command == "build" then
     detail = build_counts(report)
+    -- Only this run's report names a trace; none is guessed from the telemetry directory.
+    trace = diagnostics.trace(report, links.absolute)
+    if trace and not tern.fs.exists(trace) then
+      trace = nil
+    end
   elseif command == "install" or command == "toolchain" then
     detail = if command == "install" then install_detail(report) else toolchain_detail(report)
     -- The page says "Up to date" when nothing needed fetching; so does the bar.
@@ -1296,7 +1358,7 @@ tern.on("command_finished", function(ev, cx)
       success = "Up to date"
     end
   end
-  project.finished(ev.pane, command, status, detail, success)
+  project.finished(ev.pane, command, status, detail, success, trace)
   tern.chrome.refresh()
   -- Statuses from 128 up are signals (an interrupt), not failing tests.
   if command == "test" and status ~= 0 and status < 128 then

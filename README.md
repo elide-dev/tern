@@ -551,6 +551,15 @@ and the workspace's Build button opens the full Build page when the runtime has 
 Install dependencies again while its page for that project is open focuses that page instead of
 starting another. On a runtime without these pages the plain output stays until Enter.
 
+**Profile next build** (workspace toolbar, project menu, palette) runs the build with
+`ELIDE_BUILD_TELEMETRY=1`, so the runtime exports a Chrome trace and its Build page links it; a
+destination already named in `ELIDE_BUILD_TELEMETRY` is kept, an off value is overridden for that
+one build, and a rebuild on the same page is not profiled. After a typed `elide build`
+whose report names an exported trace, the project widget's card gains a **Profile** row (**Open
+build profile**, **Copy path**, and the file as a link) and the status line a **Build profile**
+segment; **Open build profile** in the palette opens it for the focused pane. Only the build's
+own report names the trace.
+
 `elide install` in a Tern terminal draws Elide's Install surface on runtimes that have one: a
 row per ecosystem with its packages and how many came from the cache, a bar per download, and
 the resolved Maven graph as a tree. **Install dependencies**, in the project menu and the

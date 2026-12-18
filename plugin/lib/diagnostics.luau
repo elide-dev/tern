@@ -593,6 +593,33 @@ function M.newest_finished(entries)
   return best
 end
 
+-- The Chrome trace a decoded `diagnostics.json` names (`"trace"`, present after a successful
+-- export), through `absolute` (links.absolute), or nil.
+function M.trace(decoded, absolute)
+  if type(decoded) ~= "table" or type(decoded.trace) ~= "string" then
+    return nil
+  end
+  return absolute(decoded.trace)
+end
+
+-- Of the decoded reports that appeared while a command ran in `pane`, the command's own: the only
+-- one, else the only one naming `pane` (`"pane"`, written by runtimes that host the run), else nil.
+function M.own(reports, pane)
+  if #reports == 1 then
+    return reports[1]
+  end
+  local mine = nil
+  for _, report in ipairs(reports) do
+    if type(report) == "table" and report.pane == pane then
+      if mine then
+        return nil
+      end
+      mine = report
+    end
+  end
+  return mine
+end
+
 -- `elide://source?path=…&line=N&col=M` for a diagnostic with an absolute path (percent-encoding
 -- what the link parser decodes), or nil.
 function M.link(d)
