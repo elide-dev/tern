@@ -56,6 +56,8 @@ test-plain:
 	$(LUA) tests/apps.lua
 	$(LUA) tests/devices.lua
 	$(LUA) tests/config.lua
+	$(LUA) tests/hover.lua
+	$(LUA) tests/hovering.lua
 	$(MAKE) test-android-unit
 	$(MAKE) test-ios-unit
 	python3 tests/install.py

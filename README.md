@@ -443,6 +443,16 @@ links open the selected frame in Tern's native editor. **Inspect values** and ne
 **Inspect** buttons explicitly request value formatting, which may execute guest
 getters; inspecting never happens automatically. Old values clear when execution resumes.
 
+While the target is paused, hovering a local variable in Tern's native editor shows its value in
+the selected frame, with its type, scope and line. Runtimes whose debugger reads values without
+running guest code publish the frame's locals on every pause; with older ones the card appears
+after **Inspect values**. Hovering sends no debug request: it runs no getters and takes no
+control. A local matches only inside the scope that declares it, when the debugger reports scope
+lines. The card shows only while the file on disk is the paused source: an unsaved edit, a
+resumed target, another frame, a property access (`obj.total`), a string or a line comment shows
+the language server's card instead. It needs a broker built from a runtime that publishes the
+frame's locals (`make broker`).
+
 One attachment controls execution; other panels and Carly can observe the same
 pause. **Take control** transfers ownership and revokes queued controls from the
 previous owner. Closing the controlling view starts a 30-second grace period for
