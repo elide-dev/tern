@@ -1328,6 +1328,8 @@ local function with_root(cx, root, act)
   end)
 end
 
+require("./lib/hovering").install(project)
+
 -- A Compose preview is one browser pane showing its session's loopback page, which draws the
 -- preview's toolbar, startup progress, failures and the previews. Its website data profile names
 -- it to styles/compose.css, which hides the browser's toolbar.
