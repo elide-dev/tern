@@ -2,8 +2,7 @@
 
 Status: proposed Tern SDK extension, audited against Tern 0.9.12 and the installed
 plugin declarations on 2026-11-05. None of the proposed APIs below are implemented
-or advertised by this plugin. This refines the document/inspection milestones in
-[the project session plan](../PROJECT_SESSION_PLAN.md).
+or advertised by this plugin.
 
 Upstream proposal: [stencil-hq/tern-sdk#263](https://github.com/stencil-hq/tern-sdk/issues/263).
 
