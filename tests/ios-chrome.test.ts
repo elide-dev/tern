@@ -13,21 +13,30 @@ function temporary(): string {
   return root;
 }
 
+const plist = (body: string) => `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>${body}</dict></plist>
+`;
+const PROFILE_SCREEN = `
+  <key>mainScreenWidth</key><integer>1206</integer>
+  <key>mainScreenHeight</key><integer>2622</integer>
+  <key>mainScreenScale</key><real>3</real>`;
+/** Where Xcode 27.2 keeps the screen. */
+const CAPABILITIES = plist(`<key>capabilities</key><dict><key>ScreenDimensionsCapability</key><dict>
+  <key>main-screen-width</key><integer>1206</integer>
+  <key>main-screen-height</key><integer>2622</integer>
+  <key>main-screen-scale</key><real>3</real>
+</dict></dict>`);
+
 /** A device type naming chrome `identifier` and a mask, beside two chrome bundles, one of them that chrome. */
-function fixture(identifier = "com.apple.dt.devicekit.chrome.phone11"): { roots: ChromeRoots; type: string; chrome: string } {
+function fixture(identifier = "com.apple.dt.devicekit.chrome.phone11", screen = PROFILE_SCREEN, capabilities?: string): { roots: ChromeRoots; type: string; chrome: string } {
   const root = temporary();
   const type = path.join(root, "types", "iPhone.simdevicetype", "Contents", "Resources");
   mkdirSync(type, { recursive: true });
-  writeFileSync(path.join(type, "profile.plist"), `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
+  writeFileSync(path.join(type, "profile.plist"), plist(`
   <key>chromeIdentifier</key><string>${identifier}</string>
-  <key>framebufferMask</key><string>Mask</string>
-  <key>mainScreenWidth</key><integer>1206</integer>
-  <key>mainScreenHeight</key><integer>2622</integer>
-  <key>mainScreenScale</key><real>3</real>
-</dict></plist>
-`);
+  <key>framebufferMask</key><string>Mask</string>${screen}`));
+  if (capabilities) writeFileSync(path.join(type, "capabilities.plist"), capabilities);
   writeFileSync(path.join(type, "Mask.pdf"), "%PDF");
   const chromeRoot = path.join(root, "Chrome");
   for (const [name, id] of [["phone10", "com.apple.dt.devicekit.chrome.phone10"], ["phone11", "com.apple.dt.devicekit.chrome.phone11"]]) {
@@ -49,6 +58,13 @@ describe("chromeFor", () => {
       resources: chrome, identifier: "com.apple.dt.devicekit.chrome.phone11",
       width: 1206, height: 2622, scale: 3, mask: path.join(type, "Mask.pdf"),
     });
+  });
+
+  test("takes the screen from capabilities.plist when the profile has none", async () => {
+    const { roots } = fixture(undefined, "", CAPABILITIES);
+    expect(await chromeFor("iPhone", roots)).toMatchObject({ width: 1206, height: 2622, scale: 3 });
+    expect(await chromeFor("iPhone", fixture(undefined, "", plist("")).roots)).toBeUndefined();
+    expect(await chromeFor("iPhone", fixture(undefined, "").roots)).toBeUndefined();
   });
 
   test("is undefined for an unknown type or a chrome no bundle has", async () => {

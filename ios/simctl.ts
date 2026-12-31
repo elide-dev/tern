@@ -142,9 +142,29 @@ export async function typeResources(typeIdentifier: string): Promise<string | un
   return bundle ? path.join(bundle, "Contents", "Resources") : undefined;
 }
 
+async function plist(file: string): Promise<Record<string, unknown>> {
+  return JSON.parse(await run("plutil", ["-convert", "json", "-o", "-", file], { timeout: 10_000 }));
+}
+
 /** The `profile.plist` of a device type's resources directory, as JSON. */
-export async function typeProfile(resources: string): Promise<Record<string, unknown>> {
-  return JSON.parse(await run("plutil", ["-convert", "json", "-o", "-", path.join(resources, "profile.plist")], { timeout: 10_000 }));
+export function typeProfile(resources: string): Promise<Record<string, unknown>> {
+  return plist(path.join(resources, "profile.plist"));
+}
+
+/**
+ * A device type's main screen, in pixels: from its profile, or from its `capabilities.plist`, where
+ * Xcode 27.2 keeps it. Undefined when neither has it.
+ */
+export async function typeScreen(resources: string, profile: Record<string, unknown>): Promise<{ width: number; height: number; scale: number } | undefined> {
+  const screen = (width: unknown, height: unknown, scale: unknown) => {
+    const size = { width: Number(width), height: Number(height), scale: Number(scale) };
+    return size.width > 0 && size.height > 0 && size.scale > 0 ? size : undefined;
+  };
+  const own = screen(profile.mainScreenWidth, profile.mainScreenHeight, profile.mainScreenScale);
+  if (own) return own;
+  const { capabilities } = await plist(path.join(resources, "capabilities.plist")) as { capabilities?: { ScreenDimensionsCapability?: Record<string, unknown> } };
+  const main = capabilities?.ScreenDimensionsCapability;
+  return main && screen(main["main-screen-width"], main["main-screen-height"], main["main-screen-scale"]);
 }
 
 /** The framebuffer mask (a PDF of the screen's shape) a device type's profile names, when it exists. */
