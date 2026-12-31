@@ -43,7 +43,7 @@ test-ios-run: ios
 	python3 -u tests/ios_run.py --runtime "$(RUNTIME)" --project "$(IOS_PROJECT)"
 .PHONY: test-android-pair
 test-android-pair: android
-	python3 -u tests/android_pair.py
+	python3 -u tests/android_pair.py $(if $(HEADLESS),--headless)
 .PHONY: previewing
 previewing:
 	$(MAKE) -C "$(ELIDE_SOURCE)" build-compose-preview
