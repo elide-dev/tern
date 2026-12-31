@@ -52,9 +52,10 @@ with tempfile.TemporaryDirectory(prefix='tar-', dir='/tmp') as temporary:
     shutil.copytree(root / 'plugin', package, ignore=shutil.ignore_patterns('config.json', 'tern.d.luau'))
     (package / 'bin').mkdir()
     installed = package / 'bin/elide-tern-android'
-    shutil.copy2(helper, installed)
-    (package / 'config.json').write_text(json.dumps({'broker': str(root / 'dist/elide-tern-broker'),
-                                                      'runtime': runtime}))
+    # As in the release archive: the helper runs the broker beside it.
+    for name in ['elide-tern-android', 'elide-tern-broker']:
+        shutil.copy2(root / 'dist' / name, package / 'bin' / name)
+    (package / 'config.json').write_text(json.dumps({'runtime': runtime}))
     fixture_root = state / 'crates/tern'
     (fixture_root / 'goldens').mkdir(parents=True)
     socket = state / 'control.sock'
