@@ -366,7 +366,8 @@ tern.on("spawn", function(spec)
   end
   local android, ios = helper("android"), helper("ios")
   if android then
-    spec.env.ELIDE_ANDROID_EMULATOR_LAUNCHER = tern.json.encode({ android, "start", "--held", "--name" })
+    spec.env.ELIDE_ANDROID_EMULATOR_LAUNCHER =
+      tern.json.encode(settings.mobile(config, "android", "start", "--held", "--name"))
     spec.env.ELIDE_ANDROID_EMULATOR_ANNOUNCE = tern.plugin.data .. "/android/started"
   end
   if ios then

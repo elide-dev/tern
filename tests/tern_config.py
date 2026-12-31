@@ -16,6 +16,19 @@ def config_dir(path):
     return str(path)
 
 
+def run_ended(state, before):
+    """Why what a run test waits for can no longer happen, from `tern ctl state`: the command in the
+    focused terminal ended, or the focused device pane did. `before` is the terminal's `last` when
+    the command was typed. None while both go on."""
+    focused = state.get('focused') or {}
+    if focused.get('exited') is not None:
+        return 'the pane exited with status ' + str(focused['exited'])
+    last = focused.get('last')
+    if last and last != before and not focused.get('running'):
+        return last['line'] + ' ended with status ' + str(last['status'])
+    return None
+
+
 def daemon_command(socket):
     """The command starting a session daemon on `socket` as a window starts one: from Tern's own
     executable (the Tern Daemon helper app is gone since Tern 0.9.23). A window whose daemon runs

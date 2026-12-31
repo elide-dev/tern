@@ -13,6 +13,11 @@ schemas and notices.
 (MIT, Elide Technologies, Inc.): the Elide distribution, version, build-task, Android SDK
 and `adb` helpers, and a reduced project-manifest decoder.
 
+Android frame artwork is decoded with [`@stacksjs/ts-png`](https://github.com/stacksjs/ts-png)
+(MIT) and [`@jsquash/webp`](https://github.com/jamsinclair/jSquash) (Apache-2.0), including
+the WebAssembly build of libwebp (BSD-3-Clause). `android/LICENSE` carries their notices
+and ships beside the helper as `elide-tern-android.LICENSE`.
+
 ## Elide mark
 
 `plugin/assets/elide-light.svg` and `elide-dark.svg` are `packages/vscode/media/elide.svg` from

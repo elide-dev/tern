@@ -43,4 +43,33 @@ function M.helper(config, name)
   return tern.plugin.dir .. "/../dist/elide-tern-" .. name
 end
 
+function M.runtime(config)
+  local runtime = config.runtime or "elide"
+  if string.find(runtime, "/") then
+    return M.path(runtime)
+  end
+  return runtime
+end
+
+-- Bundled helpers are scripts; explicit overrides are independent executables. Elide hosts a
+-- script run in a Tern pane on its Run page, where a display cannot draw: ELIDE_SURFACE (which
+-- older runtimes know as ELIDE_TERN_SURFACE) turns that off.
+function M.mobile(config, name, ...)
+  local file = M.helper(config, name)
+  if type(config[name]) == "string" then
+    return { file, ... }
+  end
+  return {
+    "/usr/bin/env",
+    "ELIDE_SURFACE=off",
+    "ELIDE_TERN_SURFACE=off",
+    M.runtime(config),
+    "--ignore-version",
+    "--no-env",
+    "--no-properties",
+    file,
+    ...,
+  }
+end
+
 return M

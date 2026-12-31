@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/p
 import path from "node:path";
 import { run } from "../android/process";
 import { defaultCache, type Rect, type Skin } from "../android/skin";
-import { maskIn, typeProfile, typeResources } from "./simctl";
+import { maskIn, typeProfile, typeResources, typeScreen } from "./simctl";
 
 /**
  * Simulator device frames, drawn from the user's own Xcode: a device type's profile names its
@@ -39,13 +39,14 @@ export async function chromeFor(typeIdentifier: string, roots: ChromeRoots = def
     if (!resources) return undefined;
     const profile = await typeProfile(resources);
     const identifier = profile.chromeIdentifier;
-    const width = Number(profile.mainScreenWidth), height = Number(profile.mainScreenHeight), scale = Number(profile.mainScreenScale);
-    if (typeof identifier !== "string" || !(width > 0 && height > 0 && scale > 0)) return undefined;
+    if (typeof identifier !== "string") return undefined;
+    const screen = await typeScreen(resources, profile);
+    if (!screen) return undefined;
     for (const entry of await readdir(roots.chrome)) {
       if (!entry.endsWith(".devicechrome")) continue;
       const bundle = path.join(roots.chrome, entry, "Contents", "Resources");
       const json = await readFile(path.join(bundle, "chrome.json"), "utf8").then(text => JSON.parse(text) as { identifier?: string }).catch(() => undefined);
-      if (json?.identifier === identifier) return { resources: bundle, identifier, width, height, scale, mask: maskIn(resources, profile) };
+      if (json?.identifier === identifier) return { resources: bundle, identifier, ...screen, mask: maskIn(resources, profile) };
     }
     return undefined;
   } catch {

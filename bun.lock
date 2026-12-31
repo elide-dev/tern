@@ -1,0 +1,19 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "devDependencies": {
+        "@jsquash/webp": "1.6.0",
+        "@stacksjs/ts-png": "0.1.11",
+      },
+    },
+  },
+  "packages": {
+    "@jsquash/webp": ["@jsquash/webp@1.6.0", "", { "dependencies": { "wasm-feature-detect": "^1.2.11" } }, "sha512-XFGAvmK4TVfOSJ+VOoYhc++vsdP9Lw8upnZ2ScfIjC6lGbc/YTVjzEOPcdA3VlKWaVuX9L0zIYSQsBhUqfpraA=="],
+
+    "@stacksjs/ts-png": ["@stacksjs/ts-png@0.1.11", "", {}, "sha512-UArK92BB9+5FU6Z8g0d5vZX2HgAtPghj9pOOmVzw0wZxziOWfg9g/dTacSyhZQ8owbfDIgdIkt64FPlfKZqFuA=="],
+
+    "wasm-feature-detect": ["wasm-feature-detect@1.10.1", "", {}, "sha512-+wz9+WpMKgQ7H1tm41nJbFwAvwX4DqY0jNY8Blw5Qe6hHg1yhCJ+AqU0R4lgX7p3pyo8irYIl1+mMNoBwSj2Zg=="],
+  }
+}

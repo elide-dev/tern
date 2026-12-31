@@ -36,6 +36,7 @@ with tempfile.TemporaryDirectory(prefix='tern-install-') as temporary:
         helper.write_text('#!/bin/sh\nexit 0\n')
         helper.chmod(0o755)
     (dist / 'elide-tern-ios-screen.LICENSE').write_text('screen licence\n')
+    (dist / 'elide-tern-android.LICENSE').write_text('image codec licences\n')
     out = root / 'out'
     archive = package_plugin.package(out, VERSION, dist)
     assert archive == out / ARCHIVE, archive
@@ -48,6 +49,17 @@ with tempfile.TemporaryDirectory(prefix='tern-install-') as temporary:
     again = package_plugin.package(root / 'again', VERSION, dist)
     assert again.read_bytes() == archive.read_bytes(), 'the archive is not reproducible'
 
+    # Exercise the boundary with the actual compressed bytes, not the input sizes.
+    limit = package_plugin.MAX_ARCHIVE_BYTES
+    try:
+        package_plugin.MAX_ARCHIVE_BYTES = archive.stat().st_size + 1
+        package_plugin.package(root / 'below', VERSION, dist)
+        package_plugin.MAX_ARCHIVE_BYTES -= 1
+        assert raises_exit(lambda: package_plugin.package(root / 'at-limit', VERSION, dist))
+        assert not list((root / 'at-limit').iterdir())
+    finally:
+        package_plugin.MAX_ARCHIVE_BYTES = limit
+
     # One Tern plugin package, `elide/`, with the helpers in `bin/`.
     with tarfile.open(archive) as tar:
         members = {member.name: member for member in tar.getmembers()}
@@ -55,7 +67,7 @@ with tempfile.TemporaryDirectory(prefix='tern-install-') as temporary:
         for name in HELPERS:
             member = members[f'elide/bin/elide-tern-{name}']
             assert member.isfile() and member.mode == 0o755, (name, oct(member.mode))
-        for name in ['elide/bin/elide-tern-ios-screen.LICENSE', 'elide/LICENSE']:
+        for name in ['elide/bin/elide-tern-ios-screen.LICENSE', 'elide/bin/elide-tern-android.LICENSE', 'elide/LICENSE']:
             assert name in members, name
         # Files a checkout may hold but never ships.
         for name in ['elide/config.json', 'elide/tern.d.luau']:

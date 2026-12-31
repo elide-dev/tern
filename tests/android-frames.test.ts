@@ -197,6 +197,41 @@ describe("oriented", () => {
 });
 
 describe("loadSkin and renderSkin", () => {
+  /** Three mask pixels over the cleared screen, read from a slice of a larger buffer. */
+  const masked = async (base64: string) => {
+    const mask = Buffer.concat([Buffer.from([0]), Buffer.from(base64, "base64")]).subarray(1);
+    const skin = await loadSkin(fromMap(new Map([
+      ["layout", Buffer.from(layoutText({ width: 3, height: 1 }, 0, 0, "mask"))],
+      ["back.png", encodePng(3, 1, () => GREY)],
+      ["mask", mask],
+    ])));
+    return skin.art!;
+  };
+
+  // Each encodes half-transparent red, opaque green and transparent blue.
+  test.each([
+    ["lossless WebP", "UklGRigAAABXRUJQVlA4TBsAAAAvAgAAEBcgEEjaH3qN+Q8BQdF1ywV2Qw0i+h8A"],
+    ["indexed PNG with tRNS", "iVBORw0KGgoAAAANSUhEUgAAAAMAAAABAgMAAABmjvwnAAAACVBMVEX/AAAA/wAAAP8tSs2KAAAAA3RSTlOA/wCIZyIsAAAACklEQVR4nGOQAAAAGgAZLYj0NgAAAABJRU5ErkJggg=="],
+    ["16-bit PNG", "iVBORw0KGgoAAAANSUhEUgAAAAMAAAABEAYAAABLcMj3AAAAGElEQVR4nGP4/5+BgYGhoYGBAcSC8EAkAHU1CPk5+XdiAAAAAElFTkSuQmCC"],
+    ["interlaced PNG", "iVBORw0KGgoAAAANSUhEUgAAAAMAAAABCAYAAAFs5yQiAAAAFElEQVR4nGP4z8DQwMDA8B+M/wMAHnYEfUQ5KiYAAAAASUVORK5CYII="],
+  ])("keeps straight alpha in a %s mask", async (_format, image) => {
+    expect([...await masked(image)]).toEqual([255, 0, 0, 128, ...GREEN, ...CLEAR]);
+  });
+
+  test("keeps the separate alpha plane in a lossy WebP mask", async () => {
+    const art = await masked("UklGRoQAAABXRUJQVlA4WAoAAAAQAAAAAgAAAAAAQUxQSAQAAAAAgP8AVlA4IFoAAACQAgCdASoDAAEAAMAWJaheAP4BcAAUxiAPwAAdgAD+7Ch//LUSj3u7Dtx6fmjX9+zduP/0xX/rEi/nf/7hz/Jjv0xX/rEi/nf/7hz/8h+/+VUeNwSQbc6QAAA=");
+    expect([art[3], art[7], art[11]]).toEqual([128, 255, 0]);
+  });
+
+  test("expands grayscale PNG with alpha into RGBA", async () => {
+    const art = await masked("iVBORw0KGgoAAAANSUhEUgAAAAMAAAABCAQAAACx6dw/AAAAD0lEQVR4nGNg+O/Q8J8BAAmAAr+a6HP7AAAAAElFTkSuQmCC");
+    expect([...art]).toEqual([0, 0, 0, 255, 64, 64, 64, 128, ...CLEAR]);
+  });
+
+  test("rejects a truncated WebP instead of drawing a broken mask", async () => {
+    await expect(masked("UklGRigAAABXRUJQVlA4TA==")).rejects.toThrow();
+  });
+
   test("clears an opaque screen area, keeping the mask's pixels", async () => {
     const skin = await loadSkin(fromMap(fixtureFiles()));
     expect({ width: skin.width, height: skin.height, display: skin.display }).toEqual({ width: 20, height: 30, display: { x: 5, y: 5, width: 10, height: 20 } });

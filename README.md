@@ -67,8 +67,10 @@ contains it.
 Compose previews are hosted by the runtime (`elide tern compose`). To try an unreleased
 runtime, `make previewing` builds its development host from `../elide` into
 `dist/elide-tern-compose`; set `compose` in `plugin/config.json` to that path.
-`make android` compiles the Android helper (`android/`, including its embedded emulator
-display) into `dist/elide-tern-android`; releases also require this executable.
+`make android` and `make ios` bundle JavaScript into `dist/elide-tern-android` and
+`dist/elide-tern-ios`. Bun is a build and test tool only. Tern runs the bundles with the
+configured `runtime`, without loading project dotenv or properties files. Setting `android`
+or `ios` overrides the whole command with a custom executable.
 `make test-android-unit` runs its unit tests.
 
 ```sh
@@ -339,8 +341,7 @@ Emulators started elsewhere (for example by Android Studio) expose no token-auth
 gRPC endpoint and cannot be shown: stop them, then start them from Tern. Audio plays on the
 host. On macOS, start uses host GPU rendering (`-gpu host`).
 
-The compiled helper also works directly from any terminal, with no Tern, Bun, sibling
-checkout or Elide runtime required unless `--root` is supplied:
+Run either helper directly with `elide` on `PATH`. No Tern, Bun, Node or sibling checkout is needed:
 
 ```sh
 dist/elide-tern-android list

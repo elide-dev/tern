@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Packs the Elide plugin for a GitHub release: elide-tern-macos-arm64.tar.gz (the Tern plugin
-package `elide/`, with the native helpers in `bin/`) and a SHA256SUMS that lists it.
+package `elide/`, with the helpers in `bin/`) and a SHA256SUMS that lists it.
 
   scripts/package-plugin.py --out DIR [--nightly] [--dist DIR]
 
@@ -21,6 +21,7 @@ import tarfile
 
 SOURCE = Path(__file__).resolve().parents[1]
 PLATFORM = 'macos-arm64'
+MAX_ARCHIVE_BYTES = 5_000_000  # Exclusive, including the complete gzip trailer.
 HELPERS = ['broker', 'worker', 'android', 'ios', 'ios-screen']
 # No version in the name, so `releases/latest/download/…` and `releases/download/nightly/…` stay put.
 ARCHIVE = f'elide-tern-{PLATFORM}.tar.gz'
@@ -76,6 +77,9 @@ def package(out, version, dist=SOURCE / 'dist'):
     for helper in HELPERS:
         path = dist / f'elide-tern-{helper}'
         require(path.is_file() and os.access(path, os.X_OK), f'{path} is missing; run make build')
+    for helper in ('android', 'ios-screen'):
+        notice = dist / f'elide-tern-{helper}.LICENSE'
+        require(notice.is_file(), f'{notice} is missing; run make build')
     stage.mkdir(parents=True)
     plugin_files(stage, version)
     (stage / 'bin').mkdir()
@@ -106,6 +110,10 @@ def package(out, version, dist=SOURCE / 'dist'):
             tar.add(path, arcname=f'elide/{path.relative_to(stage).as_posix()}', recursive=False,
                     filter=normalized)
     shutil.rmtree(stage)
+    size = archive.stat().st_size
+    if size >= MAX_ARCHIVE_BYTES:
+        archive.unlink()
+        raise SystemExit(f'{ARCHIVE}: {size} bytes; must be below {MAX_ARCHIVE_BYTES} bytes')
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     (out / 'SHA256SUMS').write_text(f'{digest}  {ARCHIVE}\n')
     return archive

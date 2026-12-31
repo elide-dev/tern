@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "devDependencies": {
+    "@jsquash/webp": "1.6.0",
+    "@stacksjs/ts-png": "0.1.11"
+  }
+}

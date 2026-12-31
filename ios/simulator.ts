@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
 import type { Device, DeviceEvents, Frame, Modifiers, ToolbarButton, Wheel } from "../android/display";
 import { errorMessage } from "../android/process";
 import type { Model, Rotation, Shape, Skin } from "../android/skin";
@@ -109,7 +110,7 @@ export class SimulatorDevice implements Device {
     const child = this.child = spawn(this.helper, ["--udid", this.simulator.udid, ...this.mask ? ["--mask", this.mask] : []], { stdio: ["pipe", "pipe", "pipe"] });
     const { promise, resolve, reject } = Promise.withResolvers<Hello>();
     const reader = new FrameReader();
-    child.stdin.on("error", () => {}); // The helper may exit before reading a command.
+    child.stdin?.on("error", () => {}); // A failed spawn has no stdin.
     child.stdout.on("data", (chunk: Buffer) => {
       for (const message of reader.push(chunk)) {
         if (message.kind === "hello") resolve(message.hello);
@@ -138,7 +139,8 @@ export class SimulatorDevice implements Device {
     try {
       this.hello = await promise;
     } catch (error) {
-      child.kill("SIGKILL");
+      if (child.pid !== undefined) child.kill("SIGKILL");
+      else this.child = undefined;
       throw error;
     } finally {
       clearTimeout(timer);
@@ -253,7 +255,7 @@ export class SimulatorDevice implements Device {
   }
 
   async ended(waiting: () => boolean): Promise<string | undefined> {
-    for (const deadline = Date.now() + 15_000; waiting() && Date.now() < deadline; await Bun.sleep(500)) {
+    for (const deadline = Date.now() + 15_000; waiting() && Date.now() < deadline; await delay(500)) {
       try {
         const simulator = (await list()).simulators.find(item => item.udid === this.simulator.udid);
         if (simulator?.state !== "Booted") return `${this.simulator.name} shut down.`;
@@ -289,7 +291,7 @@ export class SimulatorDevice implements Device {
     child.once("close", () => resolve());
     this.send({ cmd: "close" });
     child.stdin.end();
-    await Promise.race([exited, Bun.sleep(500)]);
+    await Promise.race([exited, delay(500)]);
     if (this.child) child.kill("SIGKILL");
   }
 }

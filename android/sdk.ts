@@ -1,5 +1,4 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { closeSync, openSync } from "node:fs";
 import { mkdtemp, open, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -276,13 +275,12 @@ export class AndroidSdk {
     const emulator = await this.tool("emulator");
     const directory = await mkdtemp(path.join(os.tmpdir(), "elide-tern-android-"));
     const log = path.join(directory, `${name}.log`);
-    const fd = openSync(log, "wx", 0o600);
-    let child: ChildProcess;
-    try {
-      child = spawn(emulator, ["-avd", name, "-no-window", "-grpc-use-token", ...(process.platform === "darwin" ? ["-gpu", "host"] : [])], {
-        env: { ...process.env, ...this.env }, detached: true, stdio: ["ignore", fd, fd],
-      });
-    } finally { closeSync(fd); }
+    // The shell opens the log and becomes the emulator. Elide turns a file descriptor in `stdio`
+    // into a pipe through this process, which breaks, and ends the emulator, once this one exits.
+    const child: ChildProcess = spawn("/bin/sh", ["-c", 'exec "$@" >"$0" 2>&1', log, emulator, "-avd", name,
+      "-no-window", "-grpc-use-token", ...(process.platform === "darwin" ? ["-gpu", "host"] : [])], {
+      env: { ...process.env, ...this.env }, detached: true, stdio: "ignore",
+    });
     let failure: string | undefined;
     child.once("error", error => { failure = errorMessage(error); });
     child.once("exit", (code, signal) => { failure = `Emulator exited (${signal ?? code}).`; });

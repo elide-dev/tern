@@ -1,6 +1,6 @@
 // Elide project facts the Android helper reads. Derived from `elide-dev/vscode` `packages/core/src`
 // (MIT, Elide Technologies, Inc.); see third_party/README.md.
-import { realpathSync, statSync } from "node:fs";
+import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -45,7 +45,13 @@ export function whichExecutable(name: string, env: NodeJS.ProcessEnv = process.e
   for (const dir of dirs) {
     for (const n of names) {
       const candidate = path.join(dir, n);
-      if (defaultIsFile(candidate)) return candidate;
+      if (!defaultIsFile(candidate)) continue;
+      try {
+        accessSync(candidate, constants.X_OK);
+        return candidate;
+      } catch {
+        // A non-executable file must not shadow a later executable on PATH.
+      }
     }
   }
   return undefined;

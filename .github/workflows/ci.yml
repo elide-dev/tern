@@ -28,7 +28,7 @@ jobs:
       - name: Plugin checks
         working-directory: tern
         run: |
-          make ios
+          make android ios
           make test-plain
           stylua --check plugin/host.luau plugin/window.luau plugin/lib
       - name: Read the runtime pin
@@ -51,6 +51,7 @@ jobs:
           brew install capnp
           make check
           make test-unit
+          python3 scripts/package-plugin.py --out "$RUNNER_TEMP/release"
       - name: Runtime source unavailable
         if: env.HAS_RUNTIME != 'true'
         run: echo "::notice::ELIDE_RUNTIME_DEPLOY_KEY is not set; the Rust and broker checks were skipped"

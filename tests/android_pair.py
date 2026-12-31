@@ -3,9 +3,11 @@
 and `pair` commands alone, then in real Tern the QR code as the window draws it (decoded from its
 screenshot with CoreImage), the pairing-code prompt, the warning when Local Network privacy blinds
 adb's discovery, and that no pairing helper outlives its view."""
+import argparse
 import json
 import os
 import re
+import shlex
 import queue
 import shutil
 import subprocess
@@ -15,6 +17,9 @@ import time
 from pathlib import Path
 from tern_config import config_dir, daemon_command
 
+parser = argparse.ArgumentParser()
+parser.add_argument('--headless', action='store_true', help='Draw the views without opening an OS window')
+args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
 out = root / '.dev/scratch/android-pair-test'
 out.mkdir(parents=True, exist_ok=True)
@@ -47,11 +52,16 @@ with tempfile.TemporaryDirectory(prefix='tap-', dir='/tmp') as temporary:
     (sdk / 'platform-tools/adb').chmod(0o755)
     (sdk / 'emulator/emulator').write_text('#!/bin/sh\nexit 0\n')
     (sdk / 'emulator/emulator').chmod(0o755)
-    # The fake dns-sd comes first on PATH, for the helper here and for the one Tern starts.
+    # The fake dns-sd comes first on PATH for the helper here. Tern gives plugin processes a PATH of
+    # its own, with the system's dns-sd first, so the one it starts goes through a wrapper.
     (sdk / 'bin').mkdir()
     shutil.copy(root / 'tests/fixtures/android-pair/dns-sd', sdk / 'bin/dns-sd')
     (sdk / 'bin/dns-sd').chmod(0o755)
     os.environ['PATH'] = str(sdk / 'bin') + os.pathsep + os.environ['PATH']
+    wrapper = state / 'android-helper'
+    wrapper.write_text('#!/bin/sh\nPATH=' + shlex.quote(os.environ['PATH']) + '\nexport PATH\nexec '
+                       + shlex.quote(helper) + ' "$@"\n')
+    wrapper.chmod(0o755)
     adb_state = sdk / 'state.json'
     adb_log = sdk / 'log.jsonl'
 
@@ -146,11 +156,12 @@ with tempfile.TemporaryDirectory(prefix='tap-', dir='/tmp') as temporary:
     reset_state()
 
     # 2. In a real Tern window.
-    package = state / 'crates/plugins/fixtures/elide'
+    package = state / 'app/tern-plugins/fixtures/elide'
     shutil.copytree(root / 'plugin', package, ignore=shutil.ignore_patterns('config.json', 'tern.d.luau'))
     (package / 'config.json').write_text(json.dumps({'broker': str(root / 'dist/elide-tern-broker'), 'runtime': 'elide',
-                                                      'android': helper, 'android_sdk': str(sdk)}))
-    fixture_root = state / 'crates/tern'
+                                                      'android': str(wrapper), 'android_sdk': str(sdk),
+                                                      'ios': str(root / 'dist/elide-tern-ios')}))
+    fixture_root = state / 'app/tern'
     (fixture_root / 'goldens').mkdir(parents=True)
     socket = state / 'control.sock'
     environment = {**os.environ, 'STENCIL_FIXTURE_ROOT': str(fixture_root),
@@ -158,8 +169,8 @@ with tempfile.TemporaryDirectory(prefix='tap-', dir='/tmp') as temporary:
     with (out / 'tern.log').open('w') as log:
         subprocess.run([tern, 'plugin', 'link', str(package)], env=environment, check=True, stdout=log, stderr=log)
         daemon = subprocess.Popen(daemon_command(state / 'daemon.sock'), env=environment, stdout=log, stderr=log)
-        server = subprocess.Popen([tern, '--control', str(socket), '--out', str(out), '--dir', str(state)],
-                                  env=environment, stdout=log, stderr=log)
+        server = subprocess.Popen([tern, *(['serve'] if args.headless else []), '--control', str(socket),
+                                   '--out', str(out), '--dir', str(state)], env=environment, stdout=log, stderr=log)
 
         def ctl(command, *values):
             result = subprocess.run([tern, 'ctl', '--control', str(socket), command,
@@ -186,12 +197,19 @@ with tempfile.TemporaryDirectory(prefix='tap-', dir='/tmp') as temporary:
             return [node for node in nodes('[data-role="android-device-name"]') if node.get('text') == text]
 
         def open_pairing():
-            ctl('click', '[data-role="android-pair"]')
-            wait(lambda: nodes('[data-role="android-qr"]'), what='the pairing view showed no QR code')
+            def shown():
+                # A click while the list still loads is dropped; the view replaces the button.
+                if nodes('[data-role="android-pair"]'):
+                    ctl('click', '[data-role="android-pair"]')
+                    time.sleep(1)
+                return nodes('[data-role="android-qr"]')
+            wait(shown, what='the pairing view showed no QR code')
 
         try:
             wait(socket.exists)
             wait(lambda: (ctl('state').get('focused') or {}).get('prompt'), what='no shell started')
+            if args.headless:
+                ctl('plugins', 'fixtures')
             ctl('plugins', 'run', 'plugin.elide.android')
             wait(lambda: nodes('[data-role="android-pair"]'), what='the device manager has no Wi-Fi button')
             open_pairing()

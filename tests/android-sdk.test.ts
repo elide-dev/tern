@@ -52,6 +52,10 @@ describe("logCause", () => {
 });
 
 describe("run", () => {
+  test("reports a failed spawn even when the runtime provided no stdin", async () => {
+    await expect(run("/dev/null/missing-tool", [])).rejects.toThrow("Cannot run /dev/null/missing-tool");
+  });
+
   // A closed device view cancels its adb queries; one left running holds the pane open.
   test("aborting the signal kills the running child", async () => {
     const cancel = new AbortController();

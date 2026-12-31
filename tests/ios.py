@@ -86,7 +86,13 @@ def chrome_check(type_identifier):
                                         capture_output=True, text=True, timeout=30, check=True).stdout)
     chrome = next(bundle / 'Contents/Resources' for bundle in Path('/Library/Developer/DeviceKit/Chrome').glob('*.devicechrome')
                   if json.loads((bundle / 'Contents/Resources/chrome.json').read_text()).get('identifier') == profile['chromeIdentifier'])
-    width, height, scale = int(profile['mainScreenWidth']), int(profile['mainScreenHeight']), int(profile['mainScreenScale'])
+    if 'mainScreenWidth' in profile:
+        width, height, scale = (int(profile['mainScreen' + key]) for key in ['Width', 'Height', 'Scale'])
+    else:  # Xcode 27.2
+        capabilities = json.loads(subprocess.run(['plutil', '-convert', 'json', '-o', '-', str(resources / 'capabilities.plist')],
+                                                 capture_output=True, text=True, timeout=30, check=True).stdout)['capabilities']
+        width, height, scale = (int(capabilities['ScreenDimensionsCapability']['main-screen-' + key])
+                                for key in ['width', 'height', 'scale'])
     mask = ['--mask', str(resources / (profile['framebufferMask'] + '.pdf'))] if profile.get('framebufferMask') else []
     out = Path(os.environ.get('TMPDIR', '/tmp')) / f'{name}-chrome.rgba'
     try:
