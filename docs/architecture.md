@@ -182,7 +182,8 @@ exposed.
 `plugin/lib/android.luau` owns a window canvas and the standalone palette commands.
 Project menu/workspace actions pass their explicit root; global commands deliberately
 omit it. The manager runs the bundled `elide-tern-android` JavaScript using the selected
-Elide with `--ignore-version --no-env --no-properties` and argument
+Elide with `--ignore-version --no-env --no-properties`, and `ELIDE_SURFACE=off` so a display in
+a pane is not hosted on Elide's Run page, and argument
 arrays and JSON responses. Project resolution evaluates manifests through Elide and
 uses shared core decoding/SDK lookup; it does not resolve classpaths or build application
 code. Ambiguous Android workspaces return structured member choices for the native picker.

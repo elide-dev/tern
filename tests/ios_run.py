@@ -12,7 +12,7 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
-from tern_config import config_dir, daemon_command
+from tern_config import config_dir, daemon_command, run_ended
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--runtime', required=True)
@@ -75,6 +75,22 @@ with tempfile.TemporaryDirectory(prefix='tar-', dir='/tmp') as temporary:
             (out / 'failed-state.json').write_text(json.dumps(ctl('state'), indent=2, ensure_ascii=False))
             raise AssertionError(what + '; see ' + str(out))
 
+        def run(line, predicate, seconds, what):
+            """Types `line` and waits for `predicate`, but no longer than the run goes on: a failed
+            build must not leave the window idle until the timeout."""
+            before = (ctl('state').get('focused') or {}).get('last')
+            ctl('run', line)
+
+            def reached():
+                result = predicate()
+                if not result:
+                    ended = run_ended(ctl('state'), before)
+                    if ended:
+                        ctl('shot', 'run-ended')
+                        raise AssertionError(what + ': ' + ended + '; see ' + str(out))
+                return result
+            return wait(reached, seconds, what)
+
         def lua(expression):
             marker = 'ios-run-' + str(uuid.uuid4()) + ':'
             ctl('carly', 'lua', 'print(' + json.dumps(marker) + '..tern.json.encode(' + expression + '))')
@@ -114,15 +130,14 @@ with tempfile.TemporaryDirectory(prefix='tar-', dir='/tmp') as temporary:
             terminal = lua('cx.session:focused()')
             # Displays of another Tern running on this machine are not this window's.
             existing = {row for row in ps() if 'elide-tern-ios display' in row}
-            ctl('run', shlex.join(['cd', str(project)]) + ' && ' + shlex.join([runtime, 'run']))
-
             def display():
                 for row in ps():
                     if 'elide-tern-ios display' in row and '--udid ' in row and row not in existing:
                         parts = row.split()
                         return parts[parts.index('--udid') + 1]
                 return None
-            udid = wait(display, 1800, 'no simulator pane opened')
+            udid = run(shlex.join(['cd', str(project)]) + ' && ' + shlex.join([runtime, 'run']),
+                       display, 1800, 'no simulator pane opened')
             row = next(row for row in ps() if 'elide-tern-ios display' in row and '--udid ' + udid in row)
             parts = row.split()
             name_at = parts.index('--name') + 1

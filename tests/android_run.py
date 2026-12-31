@@ -14,7 +14,7 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
-from tern_config import config_dir, daemon_command
+from tern_config import config_dir, daemon_command, run_ended
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--runtime', required=True)
@@ -90,6 +90,22 @@ with tempfile.TemporaryDirectory(prefix='tar-', dir='/tmp') as temporary:
             (out / 'failed-state.json').write_text(json.dumps(ctl('state'), indent=2, ensure_ascii=False))
             raise AssertionError(what + '; see ' + str(out))
 
+        def run(line, predicate, seconds, what):
+            """Types `line` and waits for `predicate`, but no longer than the run goes on: a failed
+            build must not leave the window idle until the timeout."""
+            before = (ctl('state').get('focused') or {}).get('last')
+            ctl('run', line)
+
+            def reached():
+                result = predicate()
+                if not result:
+                    ended = run_ended(ctl('state'), before)
+                    if ended:
+                        ctl('shot', 'run-ended')
+                        raise AssertionError(what + ': ' + ended + '; see ' + str(out))
+                return result
+            return wait(reached, seconds, what)
+
         def lua(expression):
             marker = 'android-run-' + str(uuid.uuid4()) + ':'
             ctl('carly', 'lua', 'print(' + json.dumps(marker) + '..tern.json.encode(' + expression + '))')
@@ -125,8 +141,9 @@ with tempfile.TemporaryDirectory(prefix='tar-', dir='/tmp') as temporary:
             ctl('run', 'printenv ELIDE_ANDROID_EMULATOR_LAUNCHER > ' + shlex.quote(str(launcher)))
             wait(lambda: launcher.exists() and launcher.read_text().strip(), what='printenv wrote nothing')
             named_launcher = json.loads(launcher.read_text())
-            assert named_launcher == [runtime, '--ignore-version', '--no-env', '--no-properties',
-                                      str(installed), 'start', '--held', '--name'], named_launcher
+            assert named_launcher == ['/usr/bin/env', 'ELIDE_SURFACE=off', 'ELIDE_TERN_SURFACE=off', runtime,
+                                      '--ignore-version', '--no-env', '--no-properties',
+                                      str(installed.resolve()), 'start', '--held', '--name'], named_launcher
             announce = state / 'announce'
             ctl('run', 'printenv ELIDE_ANDROID_EMULATOR_ANNOUNCE > ' + shlex.quote(str(announce)))
             wait(lambda: announce.exists() and announce.read_text().strip(), what='printenv wrote nothing')
@@ -137,13 +154,13 @@ with tempfile.TemporaryDirectory(prefix='tar-', dir='/tmp') as temporary:
             wrapper = state / 'run.sh'
             wrapper.write_text('#!/bin/sh\nexec ' + shlex.join([runtime, 'run', '--emulator']) + '\n')
             wrapper.chmod(0o755)
-            ctl('run', shlex.quote(str(wrapper)))
             prefix = avd + ' · emulator-'
 
             def named():
                 return next((node['text'] for node in nodes('[data-role="run-device"]')
                              if node.get('text', '').startswith(prefix)), None)
-            serial = wait(named, 600, 'the Run block named no device').removeprefix(avd + ' · ')
+            serial = run(shlex.quote(str(wrapper)), named, 600,
+                         'the Run block named no device').removeprefix(avd + ' · ')
             # 3. The device pane shows it; the emulator has no window and offers its display.
             def display():
                 return any('elide-tern-android display' in row and '--serial ' + serial in row for row in ps())
@@ -171,8 +188,7 @@ with tempfile.TemporaryDirectory(prefix='tar-', dir='/tmp') as temporary:
             wait(lambda: not display(), 30, 'the device pane did not close')
             keep('Stop emulator ' + avd, 'Keep the emulator running')
             lua('cx.layout:focus(' + str(terminal) + ')')
-            ctl('run', shlex.quote(str(wrapper)))
-            wait(display, 600, 'no device pane for the running ' + serial)
+            run(shlex.quote(str(wrapper)), display, 600, 'no device pane for the running ' + serial)
             assert [row for row in ps() if 'qemu-system' in row and '-avd ' + avd in row] == [emulator], \
                 'the second run started another emulator'
             # The device pane took the focus again, and its keys go to the device.
@@ -189,11 +205,9 @@ with tempfile.TemporaryDirectory(prefix='tar-', dir='/tmp') as temporary:
             on_phone.write_text('#!/bin/sh\nexec ' + shlex.join([runtime, 'run', '--device=' + phone]) + '\n')
             on_phone.chmod(0o755)
             lua('cx.layout:focus(' + str(terminal) + ')')
-            ctl('run', shlex.quote(str(on_phone)))
-
             def mirrored():
                 return any('elide-tern-android display' in row and '--serial ' + phone in row for row in ps())
-            wait(mirrored, 600, 'no device pane for the phone ' + phone)
+            run(shlex.quote(str(on_phone)), mirrored, 600, 'no device pane for the phone ' + phone)
             assert not any('qemu-system' in row and '-avd ' + avd in row for row in ps()
                            if row != emulator), 'the phone run started an emulator'
             titles = 'local t = {} for _, p in cx.session:panes() do table.insert(t, p.title or "") end return t'

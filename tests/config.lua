@@ -58,9 +58,9 @@ check("absolute setting", config.helper({ broker = "/opt/b" }, "broker"), "/opt/
 config = load({ ["/plugin/bin/elide-tern-android"] = "" })
 local command = config.mobile({ runtime = "../My SDK/elide" }, "android", "start", "--held", "--name", "My Device")
 check("packaged Android uses the selected runtime and distinct arguments", table.concat(command, "|"),
-  "/plugin/../My SDK/elide|--ignore-version|--no-env|--no-properties|/plugin/bin/elide-tern-android|start|--held|--name|My Device")
+  "/usr/bin/env|ELIDE_SURFACE=off|ELIDE_TERN_SURFACE=off|/plugin/../My SDK/elide|--ignore-version|--no-env|--no-properties|/plugin/bin/elide-tern-android|start|--held|--name|My Device")
 check("checkout iOS uses Elide", table.concat(config.mobile({}, "ios", "list", "--json"), "|"),
-  "elide|--ignore-version|--no-env|--no-properties|/plugin/../dist/elide-tern-ios|list|--json")
+  "/usr/bin/env|ELIDE_SURFACE=off|ELIDE_TERN_SURFACE=off|elide|--ignore-version|--no-env|--no-properties|/plugin/../dist/elide-tern-ios|list|--json")
 check("explicit helper executable", table.concat(config.mobile({ ios = "/my custom/ios" }, "ios", "display"), "|"),
   "/my custom/ios|display")
 

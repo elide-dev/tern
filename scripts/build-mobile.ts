@@ -13,7 +13,7 @@ const result = await Bun.build({
   entrypoints: [path.join(root, platform, "main.ts")],
   target: "node",
   format: "esm",
-  banner: "#!/usr/bin/env -S elide --ignore-version --no-env --no-properties",
+  banner: "#!/usr/bin/env -S ELIDE_SURFACE=off ELIDE_TERN_SURFACE=off elide --ignore-version --no-env --no-properties",
   minify: true,
 });
 if (!result.success || result.outputs.length !== 1) throw new AggregateError(result.logs, `Cannot bundle ${name}`);
