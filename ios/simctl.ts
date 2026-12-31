@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { errorMessage, run } from "../android/process";
 
 /** iOS simulators through `xcrun simctl`; nothing here starts Simulator.app or Device Hub. */
@@ -182,7 +183,7 @@ export async function shadowed(udid: string): Promise<boolean> {
 export async function reclaim(udid: string): Promise<void> {
   await simctl(["spawn", udid, "notifyutil", "-s", HUB_STATE, "0"], { timeout: 10_000 });
   await simctl(["spawn", udid, "launchctl", "kickstart", "-k", "system/com.apple.backboardd"], { timeout: 30_000 });
-  await Bun.sleep(4000);
+  await delay(4000);
 }
 
 /** Puts text on the simulator's pasteboard. */

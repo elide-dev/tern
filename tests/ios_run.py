@@ -23,7 +23,6 @@ out = root / '.dev/scratch/ios-run-test'
 out.mkdir(parents=True, exist_ok=True)
 runtime = str(Path(args.runtime).resolve())
 project = Path(args.project).resolve()
-helper = str(root / 'dist/elide-tern-ios')
 tern = shutil.which('tern')
 assert tern, 'tern is not on PATH'
 
@@ -36,8 +35,11 @@ with tempfile.TemporaryDirectory(prefix='tar-', dir='/tmp') as temporary:
     state = Path(temporary)
     package = state / 'crates/plugins/fixtures/elide'
     shutil.copytree(root / 'plugin', package, ignore=shutil.ignore_patterns('config.json', 'tern.d.luau'))
+    (package / 'bin').mkdir()
+    for name in ['elide-tern-ios', 'elide-tern-ios-screen']:
+        shutil.copy2(root / 'dist' / name, package / 'bin' / name)
     (package / 'config.json').write_text(json.dumps({'broker': str(root / 'dist/elide-tern-broker'),
-                                                      'runtime': runtime, 'ios': helper}))
+                                                      'runtime': runtime}))
     fixture_root = state / 'crates/tern'
     (fixture_root / 'goldens').mkdir(parents=True)
     socket = state / 'control.sock'

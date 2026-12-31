@@ -9,8 +9,8 @@ local hooks
 
 local HELPER_MISSING = "Could not run the iOS helper; run make ios."
 
-local function helper()
-  return settings.helper(configuration() or {}, "ios")
+local function helper(...)
+  return settings.mobile(configuration() or {}, "ios", ...)
 end
 
 -- The manager's iOS half; a palette command passes a fresh `state`.
@@ -46,7 +46,7 @@ local function call(cx, state, command, arguments, done, failed)
       current:toast("error", message)
     end
   end
-  local argv = { helper(), command, "--json" }
+  local argv = helper(command, "--json")
   for _, argument in arguments do
     table.insert(argv, argument)
   end
@@ -77,7 +77,7 @@ function M.title(device)
 end
 
 function M.argv(device, frame)
-  local argv = { helper(), "display", "--frame", frame, "--udid", device.udid, "--name", device.name }
+  local argv = helper("display", "--frame", frame, "--udid", device.udid, "--name", device.name)
   if device.start then
     table.insert(argv, "--start")
   end
@@ -107,7 +107,7 @@ function M.refresh(cx, state, quiet)
       hooks.render(current, state)
     end
   end
-  local ok = pcall(tern.process.run, { helper(), "list", "--json" }, { timeout_ms = 60000 }, function(result, current)
+  local ok = pcall(tern.process.run, helper("list", "--json"), { timeout_ms = 60000 }, function(result, current)
     local decoded, value = pcall(tern.json.decode, result.stdout or "")
     if result.status ~= 0 or not decoded or type(value) ~= "table" then
       local message = decoded and type(value) == "table" and value.error

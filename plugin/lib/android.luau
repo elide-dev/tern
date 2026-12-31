@@ -298,7 +298,7 @@ end
 -- export` per member.
 local function command_args(state, command, arguments)
   local config = configuration() or {}
-  local argv = { settings.helper(config, "android"), command, "--json" }
+  local argv = settings.mobile(config, "android", command, "--json")
   local known = state.sdk and (command == "start" or command == "wait" or command == "pairing" or command == "pair")
   if known then
     table.insert(argv, "--sdk")
@@ -838,7 +838,7 @@ local function show(cx, device, replace, context, target, previews)
   if device.ios then
     argv = ios.argv(device, frame_style().value)
   else
-    argv = { settings.helper(config, "android"), "display" }
+    argv = settings.mobile(config, "android", "display")
     local function add(...)
       for _, value in { ... } do
         table.insert(argv, value)

@@ -28,13 +28,7 @@ local function local_host(cx)
   return false
 end
 
-local function runtime_path(config)
-  local runtime = config.runtime or "elide"
-  if string.find(runtime, "/") and string.sub(runtime, 1, 1) ~= "/" then
-    runtime = path(runtime)
-  end
-  return runtime
-end
+local runtime_path = settings.runtime
 
 android.install(configuration, path, runtime_path)
 

@@ -1,5 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { whichExecutable } from "./elide";
 import type { Device, DeviceEvents, Frame, Modifiers, Wheel, ToolbarButton } from "./display";
 import { EmulatorClient, Proto, bytes, decode, iniValues, nested, number, type Endpoint, type Fields } from "./grpc";
 import { readShape } from "./mirror";
@@ -174,7 +176,7 @@ export class EmulatorDevice implements Device {
 
   async ended(waiting: () => boolean): Promise<string | undefined> {
     // A stopping emulator drops gRPC before its process exits, which may first save a snapshot.
-    for (const deadline = Date.now() + 15_000; waiting() && this.alive() && Date.now() < deadline;) await Bun.sleep(200);
+    for (const deadline = Date.now() + 15_000; waiting() && this.alive() && Date.now() < deadline;) await delay(200);
     return this.alive() ? undefined : `${this.title} stopped.`;
   }
 
@@ -188,7 +190,7 @@ export class EmulatorDevice implements Device {
    */
   async shape(frame?: Shape): Promise<Shape> {
     const sdk = this.hardware.get("android.sdk.root");
-    const adb = sdk ? path.join(sdk, "platform-tools", "adb") : Bun.which("adb");
+    const adb = sdk ? path.join(sdk, "platform-tools", "adb") : whichExecutable("adb");
     if (!adb || !existsSync(adb)) return undefined;
     const serial = this.endpoint.serial, signal = this.closing.signal;
     const shell = (command: string, timeout: number) => run(adb, ["-s", serial, "shell", command], { timeout, signal });
@@ -212,7 +214,7 @@ export class EmulatorDevice implements Device {
     // The display reports the new shape once the overlay applies.
     let shape = await readShape(adb, serial, {}, signal);
     for (let attempt = 0; changed && !shape.cornerRadius && !shape.cutout && attempt < 10; attempt++) {
-      await Bun.sleep(300);
+      await delay(300);
       shape = await readShape(adb, serial, {}, signal);
     }
     if (!frame) return shape;
@@ -242,7 +244,7 @@ export class EmulatorDevice implements Device {
         return shape;
       }
       for (let attempt = 0; wrong.cutout && attempt < 10 && !signal.aborted; attempt++) {
-        if (attempt) await Bun.sleep(300);
+        if (attempt) await delay(300);
         shape = await readShape(adb, serial, {}, signal);
         wrong = shapeMismatch(frame, shape);
       }
@@ -260,7 +262,7 @@ export class EmulatorDevice implements Device {
     this.cancelStream?.();
     this.input?.end();
     // Lets pending input reach the emulator before the connection closes.
-    await Bun.sleep(100);
+    await delay(100);
     this.client?.close();
   }
 }

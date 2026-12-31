@@ -231,3 +231,5 @@ try {
   if (argv.includes("--json")) console.log(JSON.stringify({ error: message, ...(error instanceof ProjectChoiceError ? { projects: error.projects } : {}), ...(error instanceof NotAndroidError ? { code: "not-android" } : {}) }));
   process.exitCode = 1;
 }
+// Elide waits for a paused stdin and for unref'd children, so `start` would last as long as its emulator.
+process.exit(process.exitCode ?? 0);

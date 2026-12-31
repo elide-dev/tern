@@ -1,7 +1,9 @@
-import http2 from "node:http2";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { readRecords } from "./mirror";
+import { errorMessage } from "./process";
 
 /** Protobuf wire encoding for the few EmulatorController messages the display uses. */
 export class Proto {
@@ -136,91 +138,114 @@ export async function emulatorEndpoint(serial?: string, name?: string): Promise<
 
 const SERVICE = "/android.emulation.control.EmulatorController/";
 
-function frame(message: Buffer): Buffer {
-  const header = Buffer.alloc(5);
-  header.writeUInt32BE(message.length, 1);
-  return Buffer.concat([header, message]);
-}
+/** Frame kinds of `elide-tern-broker grpc` (crates/broker/src/grpc.rs). */
+const OPEN = 1, MESSAGE = 2, END = 3, CANCEL = 4, DONE = 5;
 
-function status(headers: http2.IncomingHttpHeaders): Error | undefined {
-  const code = Number(headers["grpc-status"] ?? 0);
+type Call = { message: (message: Buffer) => void; done: (error?: Error) => void };
+
+/** The end of a call: an i32 gRPC status, negative when the transport failed, and its text. */
+function status(payload: Buffer): Error | undefined {
+  const code = payload.readInt32LE(0);
   if (!code) return undefined;
-  const message = decodeURIComponent(String(headers["grpc-message"] ?? ""));
-  return Object.assign(new Error(`Emulator gRPC error ${code}${message ? `: ${message}` : ""}`), { code });
+  let text = payload.toString("utf8", 4);
+  try { text = decodeURIComponent(text); } catch { /* not percent-encoded */ }
+  const label = code < 0 ? "Emulator gRPC failed" : `Emulator gRPC error ${code}`;
+  return Object.assign(new Error(`${label}${text ? `: ${text}` : ""}`), { code });
 }
 
-/** gRPC over plaintext loopback HTTP/2, authenticated with the emulator console token. */
+/**
+ * gRPC over plaintext loopback HTTP/2, authenticated with the emulator console token. The broker
+ * beside this script carries the calls: Elide's `node:http2` has no client.
+ */
 export class EmulatorClient {
-  private readonly session: http2.ClientHttp2Session;
+  private readonly child: ChildProcessWithoutNullStreams;
+  private readonly calls = new Map<number, Call>();
+  private last = 0;
   private closed = false;
-  constructor(private readonly endpoint: Endpoint, onClose: (error?: Error) => void) {
-    this.session = http2.connect(`http://127.0.0.1:${endpoint.port}`);
-    this.session.on("error", error => { if (!this.closed) onClose(error); });
-    this.session.on("close", () => { if (!this.closed) onClose(); });
+  private ended = false;
+
+  constructor(endpoint: Endpoint, onClose: (error?: Error) => void) {
+    const broker = path.join(path.dirname(process.argv[1]!), "elide-tern-broker");
+    const child = this.child = spawn(broker, ["grpc", String(endpoint.port)], { stdio: ["pipe", "pipe", "pipe"] });
+    let detail = "";
+    const end = (reason?: string) => {
+      if (this.ended) return;
+      this.ended = true;
+      const error = new Error(reason || "The emulator closed the connection.");
+      const calls = [...this.calls.values()];
+      this.calls.clear();
+      if (this.closed) return;
+      for (const call of calls) call.done(error);
+      onClose(error);
+    };
+    child.once("error", error => end(`Cannot run ${broker}: ${errorMessage(error)}`));
+    child.once("close", () => end(detail.trim().replace(/^elide-tern: /, "")));
+    child.stdin?.on("error", () => {}); // The close reports why the broker went.
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (text: string) => { detail = (detail + text).slice(-4096); });
+    let length: number | undefined;
+    readRecords(child.stdout, () => length ?? 4, record => {
+      if (length === undefined) { length = record.readUInt32LE(0); return; }
+      length = undefined;
+      const kind = record[0], id = record.readUInt32LE(1), payload = record.subarray(5), call = this.calls.get(id);
+      if (!call) return;
+      if (kind === MESSAGE) call.message(payload);
+      else if (kind === DONE) { this.calls.delete(id); call.done(status(payload)); }
+    }).catch(error => { child.kill(); end(errorMessage(error)); });
+    const token = Buffer.from(endpoint.token);
+    const head = Buffer.alloc(4);
+    head.writeUInt32LE(token.length);
+    child.stdin?.write(Buffer.concat([head, token]));
   }
 
+  /** The broker ends with its input. */
   close(): void {
     this.closed = true;
-    this.session.close();
+    this.child.stdin?.end();
   }
 
-  private request(method: string): http2.ClientHttp2Stream {
-    return this.session.request({
-      ":method": "POST", ":path": SERVICE + method, "content-type": "application/grpc", te: "trailers",
-      authorization: `Bearer ${this.endpoint.token}`,
-    });
+  private send(kind: number, id: number, payload: Uint8Array = Buffer.alloc(0)): void {
+    if (this.ended || this.closed) return;
+    const head = Buffer.alloc(9);
+    head.writeUInt32LE(payload.length + 5, 0);
+    head[4] = kind;
+    head.writeUInt32LE(id, 5);
+    this.child.stdin?.write(Buffer.concat([head, payload]));
   }
 
-  /** Decodes length-prefixed messages; trailers (or a trailers-only response) carry the status. */
-  private read(stream: http2.ClientHttp2Stream, onMessage: (message: Buffer) => void, done: (error?: Error) => void): void {
-    let pending = Buffer.alloc(0);
-    let finished = false;
-    const finish = (error?: Error) => { if (!finished) { finished = true; done(error); } };
-    stream.on("response", headers => {
-      if (headers[":status"] !== 200) finish(new Error(`Emulator gRPC HTTP ${headers[":status"]}`));
-      else { const error = status(headers); if (error) finish(error); }
-    });
-    stream.on("trailers", headers => finish(status(headers)));
-    stream.on("data", (chunk: Buffer) => {
-      pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
-      while (pending.length >= 5) {
-        const length = pending.readUInt32BE(1);
-        if (pending.length < 5 + length) break;
-        if (pending[0]) { finish(new Error("Compressed gRPC messages are not supported.")); stream.close(); return; }
-        const message = pending.subarray(5, 5 + length);
-        pending = pending.subarray(5 + length);
-        if (!finished) onMessage(message);
-      }
-    });
-    stream.on("error", error => finish(error));
-    stream.on("close", () => finish(finished ? undefined : new Error("Emulator gRPC stream closed.")));
+  private request(method: string, call: Call): number {
+    const id = ++this.last;
+    this.calls.set(id, call);
+    this.send(OPEN, id, Buffer.from(SERVICE + method));
+    return id;
   }
 
   unary(method: string, message: Proto = new Proto()): Promise<Fields> {
     const { promise, resolve, reject } = Promise.withResolvers<Fields>();
-    const stream = this.request(method);
     let reply: Buffer | undefined;
-    this.read(stream, message => { reply = message; }, error => error ? reject(error) : resolve(decode(reply ?? Buffer.alloc(0))));
-    stream.end(frame(message.finish()));
+    const id = this.request(method, {
+      message: message => { reply = message; },
+      done: error => error ? reject(error) : resolve(decode(reply ?? Buffer.alloc(0))),
+    });
+    this.send(MESSAGE, id, message.finish());
+    this.send(END, id);
     return promise;
   }
 
   /** Server stream; the returned function cancels it. */
   subscribe(method: string, message: Proto, onMessage: (fields: Fields) => void, done: (error?: Error) => void): () => void {
-    const stream = this.request(method);
-    let cancelled = false;
-    this.read(stream, message => onMessage(decode(message)), error => { if (!cancelled) done(error); });
-    stream.end(frame(message.finish()));
-    return () => { cancelled = true; stream.close(http2.constants.NGHTTP2_CANCEL); };
+    const id = this.request(method, { message: message => onMessage(decode(message)), done });
+    this.send(MESSAGE, id, message.finish());
+    this.send(END, id);
+    return () => { if (this.calls.delete(id)) this.send(CANCEL, id); };
   }
 
   /** Client stream kept open for ordered input delivery. */
   publish(method: string, done: (error?: Error) => void): { send(message: Proto): void; end(): void } {
-    const stream = this.request(method);
-    this.read(stream, () => {}, done);
+    const id = this.request(method, { message: () => {}, done });
     return {
-      send: message => { if (!stream.closed && !stream.destroyed) stream.write(frame(message.finish())); },
-      end: () => { if (!stream.closed) stream.end(); },
+      send: message => { if (this.calls.has(id)) this.send(MESSAGE, id, message.finish()); },
+      end: () => this.send(END, id),
     };
   }
 }

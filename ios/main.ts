@@ -90,7 +90,7 @@ function parseArgs(argv: string[]): Args {
 
 /** The SimulatorKit helper: beside this executable unless ELIDE_TERN_IOS_SCREEN names one. */
 function screenHelper(): string {
-  const helper = process.env.ELIDE_TERN_IOS_SCREEN || path.join(path.dirname(process.execPath), "elide-tern-ios-screen");
+  const helper = process.env.ELIDE_TERN_IOS_SCREEN || path.join(path.dirname(process.argv[1]!), "elide-tern-ios-screen");
   if (!existsSync(helper)) throw new Error(`The iOS screen helper is missing: ${helper}. Run make ios.`);
   return helper;
 }
@@ -181,3 +181,5 @@ try {
   if (argv.includes("--json")) console.log(JSON.stringify({ error: message, ...error instanceof XcodeError ? { code: error.code } : {} }));
   process.exitCode = 1;
 }
+// Elide keeps waiting for a paused stdin; the display has restored the terminal by now.
+process.exit(process.exitCode ?? 0);

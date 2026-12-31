@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { button as renderButton, panel, pill } from "./icons";
 import { matches, oriented, renderSkin, resolveSkin, roundCorners, stockSkin, type Model, type Rect, type Rotation, type Shape, type Size, type Skin } from "./skin";
 
@@ -746,7 +747,7 @@ export async function runDisplay(title: string, connect: Connect, style: FrameSt
         // The device is shaped after its art resolves, since it must match the art it is drawn
         // in. Both go on past the wait: the shape redraws the view when it arrives, a download
         // fills the cache for the next view.
-        const deadline = Promise.race([Bun.sleep(3000), finished]).then(() => undefined);
+        const deadline = Promise.race([delay(3000), finished]).then(() => undefined);
         const art = style === "device" ? frameArt(device, model) : Promise.resolve(undefined);
         const current = device;
         const shape = art.then(found => current.shape(found?.measured)).catch(() => undefined);
@@ -798,7 +799,7 @@ export async function runDisplay(title: string, connect: Connect, style: FrameSt
     process.stdin.on("data", drain);
     restored = true;
     out(`${ESC}_Ga=d,d=A,q=2${ESC}\\${kittyKeyboard ? `${ESC}[<u` : ""}${ESC}[?2004l${ESC}[?1004l${ESC}[?1016l${ESC}[?1006l${ESC}[?1003l${ESC}[?25h${ESC}[?1049l`);
-    await Promise.all([device?.close(), Bun.sleep(100)]);
+    await Promise.all([device?.close(), delay(100)]);
     process.stdin.removeListener("data", drain);
     process.stdin.setRawMode(false);
     process.stdin.pause();

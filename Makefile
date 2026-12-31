@@ -8,7 +8,7 @@ $(error ELIDE_SOURCE ($(ELIDE_SOURCE)) is not ../elide, the checkout crates/brok
 endif
 
 .PHONY: build broker test test-unit test-plain fmt check check-elide types smoke link repl test-surface android test-android test-android-unit ios test-ios test-ios-unit
-build: android ios broker
+build: android $(if $(filter Darwin,$(shell uname -s)),ios) broker
 broker:
 	cargo build --release -p elide-tern-broker
 	mkdir -p dist
@@ -16,20 +16,27 @@ broker:
 	mv dist/.elide-tern-broker.new dist/elide-tern-broker
 	cp target/release/elide-tern-worker dist/.elide-tern-worker.new
 	mv dist/.elide-tern-worker.new dist/elide-tern-worker
-android:
-	bun scripts/build-android.ts
-test-android-unit:
-	bun test tests/android-elide.test.ts tests/android-sdk.test.ts tests/android-pair.test.ts tests/android-frames.test.ts
-test-android: android
-	python3 tests/android.py --image "$(ANDROID_IMAGE)" $(if $(ANDROID_SDK),--sdk "$(ANDROID_SDK)")
-ios:
+node_modules/.installed: package.json bun.lock
+	bun install --frozen-lockfile --ignore-scripts
+	touch $@
+android ios: node_modules/.installed
+	bun scripts/build-mobile.ts $@
+ifeq ($(shell uname -s),Darwin)
+ios: ios-screen
+endif
+.PHONY: ios-screen
+ios-screen:
 	bun scripts/build-ios.ts
-test-ios-unit:
+test-android-unit: node_modules/.installed
+	bun test tests/android-elide.test.ts tests/android-sdk.test.ts tests/android-pair.test.ts tests/android-frames.test.ts tests/android-mirror.test.ts
+test-android: android broker
+	python3 tests/android.py --image "$(ANDROID_IMAGE)" $(if $(ANDROID_SDK),--sdk "$(ANDROID_SDK)")
+test-ios-unit: node_modules/.installed
 	bun test tests/ios-simctl.test.ts tests/ios-simulator.test.ts tests/ios-chrome.test.ts tests/ios-devicectl.test.ts
 test-ios: ios
 	python3 -u tests/ios.py
 .PHONY: test-android-run
-test-android-run: android
+test-android-run: android broker
 	python3 -u tests/android_run.py --runtime "$(RUNTIME)" --project "$(ANDROID_PROJECT)"
 .PHONY: test-ios-run
 test-ios-run: ios

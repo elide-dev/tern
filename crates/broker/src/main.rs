@@ -1,5 +1,6 @@
 mod coverage;
 mod debug;
+mod grpc;
 mod project;
 mod protocol;
 
@@ -69,9 +70,12 @@ fn run() -> Result<(), String> {
       .ok_or("The watch interval is a number of milliseconds")?;
     return watch(&private_dir(Path::new(&args[1]))?, interval.max(WATCH_FLOOR));
   }
+  if args.len() == 2 && args[0] == "grpc" {
+    return grpc::run(&args[1].to_string_lossy());
+  }
   if args.len() != 2 {
     return Err(
-      "Usage: elide-tern-broker <request|serve|socket|project-root> <state-directory>, watch <state-directory> <interval-ms>, or protocol"
+      "Usage: elide-tern-broker <request|serve|socket|project-root> <state-directory>, watch <state-directory> <interval-ms>, grpc <port>, or protocol"
         .into(),
     );
   }

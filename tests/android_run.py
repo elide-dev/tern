@@ -50,8 +50,11 @@ with tempfile.TemporaryDirectory(prefix='tar-', dir='/tmp') as temporary:
     state = Path(temporary)
     package = state / 'crates/plugins/fixtures/elide'
     shutil.copytree(root / 'plugin', package, ignore=shutil.ignore_patterns('config.json', 'tern.d.luau'))
+    (package / 'bin').mkdir()
+    installed = package / 'bin/elide-tern-android'
+    shutil.copy2(helper, installed)
     (package / 'config.json').write_text(json.dumps({'broker': str(root / 'dist/elide-tern-broker'),
-                                                      'runtime': runtime, 'android': helper}))
+                                                      'runtime': runtime}))
     fixture_root = state / 'crates/tern'
     (fixture_root / 'goldens').mkdir(parents=True)
     socket = state / 'control.sock'
@@ -122,7 +125,8 @@ with tempfile.TemporaryDirectory(prefix='tar-', dir='/tmp') as temporary:
             ctl('run', 'printenv ELIDE_ANDROID_EMULATOR_LAUNCHER > ' + shlex.quote(str(launcher)))
             wait(lambda: launcher.exists() and launcher.read_text().strip(), what='printenv wrote nothing')
             named_launcher = json.loads(launcher.read_text())
-            assert named_launcher == [helper, 'start', '--held', '--name'], named_launcher
+            assert named_launcher == [runtime, '--ignore-version', '--no-env', '--no-properties',
+                                      str(installed), 'start', '--held', '--name'], named_launcher
             announce = state / 'announce'
             ctl('run', 'printenv ELIDE_ANDROID_EMULATOR_ANNOUNCE > ' + shlex.quote(str(announce)))
             wait(lambda: announce.exists() and announce.read_text().strip(), what='printenv wrote nothing')

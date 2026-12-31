@@ -3,7 +3,9 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import zlib from "node:zlib";
+import decodeWebP, { init as initWebP } from "@jsquash/webp/decode.js";
+import { png } from "@stacksjs/ts-png";
+import { webpDecoder } from "../scripts/webp" with { type: "macro" };
 import index from "./frames.json";
 import { parseLayout } from "./layout";
 
@@ -44,59 +46,24 @@ const RIM: readonly [number, number, number] = [84, 84, 90];
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-/** RGBA pixels of an 8-bit, non-interlaced RGBA (colour type 6) or RGB (2) PNG. */
-export function decodePng(bytes: Uint8Array): Size & { data: Buffer } {
-  const png = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (png.length < 33 || !png.subarray(0, 8).equals(PNG_SIGNATURE)) throw new Error("Not a PNG image");
-  let width = 0, height = 0, channels = 0;
-  const idat: Buffer[] = [];
-  for (let at = 8; at + 8 <= png.length;) {
-    const length = png.readUInt32BE(at), type = png.toString("latin1", at + 4, at + 8), body = png.subarray(at + 8, at + 8 + length);
-    if (type === "IHDR") {
-      width = body.readUInt32BE(0);
-      height = body.readUInt32BE(4);
-      const depth = body[8], colour = body[9], interlace = body[12];
-      if (depth !== 8 || (colour !== 6 && colour !== 2) || interlace !== 0) throw new Error("Unsupported PNG format");
-      channels = colour === 6 ? 4 : 3;
-    } else if (type === "IDAT") idat.push(body);
-    else if (type === "IEND") break;
-    at += 12 + length;
-  }
-  if (!width || !height || !channels || !idat.length) throw new Error("Incomplete PNG image");
-  const raw = zlib.inflateSync(Buffer.concat(idat));
-  const stride = width * channels;
-  if (raw.length < (stride + 1) * height) throw new Error("Truncated PNG image");
-  const rows = Buffer.alloc(stride * height);
-  for (let y = 0; y < height; y++) {
-    const filter = raw[y * (stride + 1)]!, from = y * (stride + 1) + 1, row = y * stride, above = row - stride;
-    for (let i = 0; i < stride; i++) {
-      const a = i >= channels ? rows[row + i - channels]! : 0, b = y ? rows[above + i]! : 0, c = y && i >= channels ? rows[above + i - channels]! : 0;
-      let predicted: number;
-      switch (filter) {
-        case 0: predicted = 0; break;
-        case 1: predicted = a; break;
-        case 2: predicted = b; break;
-        case 3: predicted = (a + b) >> 1; break;
-        case 4: {
-          const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
-          predicted = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-          break;
-        }
-        default: throw new Error("Invalid PNG filter");
-      }
-      rows[row + i] = (raw[from + i]! + predicted) & 0xff;
-    }
-  }
-  if (channels === 4) return { width, height, data: rows };
-  const data = Buffer.alloc(width * height * 4);
-  for (let i = 0, o = 0; i < rows.length; i += 3, o += 4) {
-    data[o] = rows[i]!; data[o + 1] = rows[i + 1]!; data[o + 2] = rows[i + 2]!; data[o + 3] = 255;
-  }
-  return { width, height, data };
-}
+let webpReady: Promise<void> | undefined;
 
-/** WebP or PNG, through Bun's encoder to a PNG this module decodes. */
-const decodeImage = async (bytes: Uint8Array) => decodePng(await new Bun.Image(bytes).png().bytes());
+/** Skin files also come from a hash-addressed cache. Identify the encoding by content, not extension. */
+async function decodeImage(bytes: Uint8Array): Promise<Size & { data: Buffer }> {
+  const encoded = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (encoded.subarray(0, 8).equals(PNG_SIGNATURE)) return png.sync.read(encoded);
+  if (encoded.toString("latin1", 0, 4) !== "RIFF" || encoded.toString("latin1", 8, 12) !== "WEBP") {
+    throw new Error("Expected a PNG or WebP skin image");
+  }
+
+  // Instantiate libwebp only for devices with WebP art. Its ArrayBuffer input must exclude
+  // any neighbouring bytes when the reader returned a view into a larger buffer.
+  await (webpReady ??= initWebP(new WebAssembly.Module(Buffer.from(webpDecoder(), "base64")), undefined));
+  const input = bytes.buffer instanceof ArrayBuffer && bytes.byteLength === bytes.buffer.byteLength
+    ? bytes.buffer : new Uint8Array(bytes).buffer;
+  const { width, height, data } = await decodeWebP(input);
+  return { width, height, data: Buffer.from(data.buffer, data.byteOffset, data.byteLength) };
+}
 
 /** The frame's size and display rectangle turned `rotation` quarter turns counterclockwise. */
 export function oriented(skin: Skin, rotation: Rotation): Size & { display: Rect } {

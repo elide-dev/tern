@@ -1,5 +1,7 @@
-import type { Subprocess } from "bun";
+import { spawn, type ChildProcessByStdio, type ChildProcessWithoutNullStreams } from "node:child_process";
+import type { Readable } from "node:stream";
 import type { Device, DeviceEvents, Frame, Modifiers, ToolbarButton, Wheel } from "./display";
+import { whichExecutable } from "./elide";
 import { parseCutout, type Model, type Rotation, type Shape } from "./skin";
 import { errorMessage, run } from "./process";
 import { PRODUCT, productName } from "./sdk";
@@ -42,6 +44,8 @@ const INPUT_GRACE = 500;
 type Size = { width: number; height: number };
 
 type Screen = Size & { rotation: number };
+type Recorder = ChildProcessByStdio<null, Readable, Readable>;
+type Timer = NodeJS.Timeout;
 
 /** Logical (rotated) size and rotation of display 0; an aborted `signal` ends the queries. */
 async function readScreen(adb: string, serial: string, env: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<Screen> {
@@ -86,10 +90,10 @@ function scaleRgb(data: Buffer, from: Size, to: Size): Buffer {
 }
 
 /** Splits a stream into consecutive records; `size` gives the next record's length in bytes. */
-async function readRecords(stream: ReadableStream<Uint8Array>, size: () => number, record: (bytes: Buffer) => void): Promise<void> {
+export async function readRecords(stream: Readable, size: () => number, record: (bytes: Buffer) => void): Promise<void> {
   let parts: Buffer[] = [], have = 0;
   for await (const chunk of stream) {
-    parts.push(Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength));
+    parts.push(chunk);
     have += chunk.byteLength;
     for (let next = size(); have >= next; next = size()) {
       const all = parts.length === 1 ? parts[0]! : Buffer.concat(parts, have);
@@ -103,15 +107,16 @@ async function readRecords(stream: ReadableStream<Uint8Array>, size: () => numbe
 export class MirroredDevice implements Device {
   readonly label: string;
   private events?: DeviceEvents;
-  private shell?: Subprocess<"pipe", "pipe", "pipe">;
-  private recorder?: Subprocess<"ignore", "pipe", "pipe">;
-  private decoder?: Subprocess<"pipe", "pipe", "pipe">;
+  private shell?: ChildProcessWithoutNullStreams;
+  private recorder?: Recorder;
+  private decoder?: ChildProcessWithoutNullStreams;
   /** ffmpeg on the host; dropped when the device's encoder cannot stream at all. */
   private ffmpeg?: string;
   /** Longest side asked of the encoder; lowered once when it rejects a size. */
   private encoderSide = Infinity;
   private box?: Size & { onFrame: (frame: Frame | undefined) => void };
   private poll?: Timer;
+  private rotationCheck?: Timer;
   private touching?: { x: number; y: number; at: { x: number; y: number }; since: number };
   private typed = "";
   private typing?: Timer;
@@ -125,14 +130,15 @@ export class MirroredDevice implements Device {
     private readonly identity: { device?: string; model?: string },
   ) {
     this.label = title === serial ? serial : `${title} · ${serial}`;
-    this.ffmpeg = Bun.which("ffmpeg", { PATH: env.PATH ?? process.env.PATH ?? "" }) ?? undefined;
+    this.ffmpeg = whichExecutable("ffmpeg", { PATH: env.PATH ?? process.env.PATH });
   }
 
   static async connect(adb: string, serial: string, env: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<MirroredDevice> {
     const state = await run(adb, ["-s", serial, "get-state"], { env, timeout: 5_000, signal }).then(text => text.trim(), error => {
       // adb names the problem (not found, unauthorized, offline) on its first line.
       const lines = errorMessage(error).split("\n");
-      throw new Error(`Cannot mirror ${serial}: ${(lines[1] ?? lines[0]!).replace(/^error:\s*/, "")}`);
+      const detail = signal?.aborted ? lines[0]! : lines[1] ?? lines[0]!;
+      throw new Error(`Cannot mirror ${serial}: ${detail.replace(/^error:\s*/, "")}`);
     });
     if (state !== "device") throw new Error(`Cannot mirror ${serial} in ${state} mode; boot it into Android first.`);
     const lines = (await run(adb, ["-s", serial, "shell", `${PRODUCT}; getprop ro.build.version.sdk; getprop ro.product.device`], { env, timeout: 5_000, signal })).split(/\r?\n/);
@@ -154,24 +160,35 @@ export class MirroredDevice implements Device {
 
   async open(events: DeviceEvents): Promise<void> {
     this.events = events;
-    const shell = this.shell = Bun.spawn([this.adb, "-s", this.serial, "shell"], { env: { ...process.env, ...this.env }, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+    const shell = this.shell = spawn(this.adb, ["-s", this.serial, "shell"], { env: { ...process.env, ...this.env } });
+    const lost = (error?: Error) => {
+      if (this.shell !== shell || this.closing.signal.aborted) return;
+      this.shell = undefined;
+      if (error && shell.pid !== undefined) shell.kill("SIGKILL");
+      events.stop(`Lost the connection to ${this.title}${error ? `: ${error.message}` : "."}`);
+    };
+    shell.once("error", lost);
+    shell.once("close", () => lost());
+    // A failed spawn can have no stdin; its error is delivered asynchronously.
+    if (shell.pid === undefined) return;
+    shell.stdin.on("error", lost);
     // `input` prints only failures; show the latest one.
-    for (const stream of [shell.stdout, shell.stderr]) this.lines(stream, line => events.status(line));
-    shell.exited.then(() => { if (!this.closing.signal.aborted) events.stop(`Lost the connection to ${this.title}.`); });
+    for (const stream of [shell.stdout, shell.stderr]) this.lines(stream, line => events.status(line), lost);
     // Rotation changes the frame's shape; restart the recording when it does.
     this.poll = setInterval(() => this.refreshScreen(), 1000);
     if (!this.ffmpeg) events.status("Install ffmpeg for a smooth mirror; without it, mirroring slows the device.");
   }
 
-  private async lines(stream: ReadableStream<Uint8Array>, line: (text: string) => void): Promise<void> {
-    const decoder = new TextDecoder();
+  private lines(stream: Readable, line: (text: string) => void, fail: (error: Error) => void): void {
     let pending = "";
-    for await (const chunk of stream) {
-      pending += decoder.decode(chunk, { stream: true });
-      const parts = pending.split(/\r?\n/);
-      pending = parts.pop()!;
+    stream.on("error", fail);
+    stream.setEncoding("utf8");
+    stream.on("data", text => {
+      const parts = (pending + text).split(/\r?\n/);
+      pending = parts.pop()!.slice(-16_384);
       for (const part of parts) if (part.trim()) line(part.trim());
-    }
+    });
+    stream.once("end", () => { if (pending.trim()) line(pending.trim()); });
   }
 
   private async refreshScreen(): Promise<void> {
@@ -184,8 +201,7 @@ export class MirroredDevice implements Device {
 
   private command(line: string): void {
     this.flushText();
-    this.shell?.stdin.write(`${line}\n`);
-    this.shell?.stdin.flush();
+    this.shell?.stdin?.write(`${line}\n`);
   }
 
   stream(width: number, height: number, onFrame: (frame: Frame | undefined) => void): void {
@@ -210,17 +226,31 @@ export class MirroredDevice implements Device {
     const video = this.ffmpeg ? sized(Math.min(fit, this.encoderSide / Math.max(width, height)), 8) : undefined;
     const sent = video ?? sized(Math.min(fit, Math.sqrt(RAW_FRAME_PIXELS / (width * height))), 2);
     // Without --time-limit, screenrecord stops after 3 minutes; the exit handler starts the next one.
-    const recorder = this.recorder = Bun.spawn([this.adb, "-s", this.serial, "shell", "-T",
-      `screenrecord --output-format=${video ? "h264" : "frames"} --size ${sent.width}x${sent.height} -`], { env: { ...process.env, ...this.env }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-    let shown = false;
-    const onFrame = (frame: Omit<Frame, "rotation">) => { shown = true; box.onFrame({ ...frame, rotation: this.screen.rotation as Rotation }); };
-    (video ? this.decode(recorder, video, onFrame) : this.frames(recorder.stdout, sized(fit, 2), onFrame)).catch(error => {
-      if (this.recorder === recorder && !this.closing.signal.aborted) this.events!.stop(`Screen recording failed: ${errorMessage(error)}`);
-    });
-    recorder.exited.then(async code => {
-      if (this.recorder !== recorder || this.closing.signal.aborted) return;
+    const recorder = this.recorder = spawn(this.adb, ["-s", this.serial, "shell", "-T",
+      `screenrecord --output-format=${video ? "h264" : "frames"} --size ${sent.width}x${sent.height} -`], { env: { ...process.env, ...this.env }, stdio: ["ignore", "pipe", "pipe"] });
+    const fail = (error: Error) => {
+      if (this.recorder !== recorder) return;
+      this.stopRecording();
+      this.events!.stop(`Screen recording failed: ${errorMessage(error)}`);
+    };
+    recorder.once("error", fail);
+    if (recorder.pid === undefined) return;
+    // Drain while recording: a full stderr pipe would stall the video too.
+    let stderr = "", shown = false;
+    recorder.stderr.on("error", fail);
+    recorder.stderr.setEncoding("utf8");
+    recorder.stderr.on("data", text => { stderr = (stderr + text).slice(-16_384); });
+    const onFrame = (frame: Omit<Frame, "rotation">) => {
+      if (this.recorder !== recorder) return;
+      shown = true;
+      box.onFrame({ ...frame, rotation: this.screen.rotation as Rotation });
+    };
+    if (video) this.decode(recorder, video, onFrame, fail);
+    else this.frames(recorder.stdout, sized(fit, 2), onFrame).catch(fail);
+    recorder.once("close", (code, signal) => {
+      if (this.recorder !== recorder) return;
       if (code === 0) { this.record(); return; }
-      const detail = (await Bun.readableStreamToText(recorder.stderr)).trim();
+      const detail = stderr.trim();
       // The encoder may reject the size: retry at screenrecord's own fallback size, then read frames back.
       if (video && !shown) {
         if (Math.max(video.width, video.height) > FALLBACK_SIDE) this.encoderSide = FALLBACK_SIDE;
@@ -231,7 +261,8 @@ export class MirroredDevice implements Device {
         this.record();
         return;
       }
-      this.events!.stop(`Screen recording on ${this.title} ended${detail ? `: ${detail}` : ` (${code}).`}`);
+      this.stopRecording();
+      this.events!.stop(`Screen recording on ${this.title} ended${detail ? `: ${detail}` : ` (${signal ?? code}).`}`);
     });
   }
 
@@ -240,23 +271,30 @@ export class MirroredDevice implements Device {
    * and would live on, and this process and its pane with it: the decoder gets SIGKILL.
    */
   private stopRecording(): void {
-    this.recorder?.kill();
-    this.decoder?.kill("SIGKILL");
+    const { recorder, decoder } = this;
+    this.recorder = this.decoder = undefined;
+    if (recorder?.pid !== undefined) recorder.kill();
+    if (decoder?.pid !== undefined) decoder.kill("SIGKILL");
   }
 
   /** Decodes the recorder's H.264 into RGB frames of `size` with ffmpeg. */
-  private async decode(recorder: Subprocess<"ignore", "pipe", "pipe">, size: Size, onFrame: (frame: Omit<Frame, "rotation">) => void): Promise<void> {
-    const decoder = this.decoder = Bun.spawn([this.ffmpeg!, "-hide_banner", "-loglevel", "error",
+  private decode(recorder: Recorder, size: Size, onFrame: (frame: Omit<Frame, "rotation">) => void, fail: (error: Error) => void): void {
+    const decoder = this.decoder = spawn(this.ffmpeg!, ["-hide_banner", "-loglevel", "error",
       // Each frame leaves as soon as it is complete: no probing, frame threads or buffered output.
       "-probesize", "32", "-analyzeduration", "0", "-flags", "low_delay", "-threads", "1", "-f", "h264", "-i", "pipe:0",
       "-threads", "1", "-s", `${size.width}x${size.height}`, "-pix_fmt", "rgb24", "-f", "rawvideo", "-flush_packets", "1", "pipe:1",
-    ], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+    ]);
+    decoder.once("error", fail);
+    if (decoder.pid === undefined) return;
     let failure = "";
-    const drained = this.lines(decoder.stderr, line => { failure = line; });
-    await Promise.all([this.feed(recorder, decoder), readRecords(decoder.stdout, () => size.width * size.height * 3, data => onFrame({ data, ...size }))]);
-    const code = await decoder.exited;
-    await drained;
-    if (code && this.decoder === decoder) throw new Error(failure || `ffmpeg exited with ${code}`);
+    this.lines(decoder.stderr, line => { failure = line; }, fail);
+    // A failed decoder can close its input first. Report its diagnostic even when adb is idle.
+    decoder.stdin.on("error", error => { failure ||= error.message; });
+    decoder.once("close", (code, signal) => {
+      if (this.decoder === decoder && !recorder.stdout.readableEnded) fail(new Error(failure || `ffmpeg exited with ${signal ?? code}`));
+    });
+    this.feed(recorder, decoder, fail);
+    readRecords(decoder.stdout, () => size.width * size.height * 3, data => onFrame({ data, ...size })).catch(fail);
   }
 
   /**
@@ -266,36 +304,41 @@ export class MirroredDevice implements Device {
    * that pauses part-way (a slow link) is split, which the following bytes show by not opening a
    * NAL unit; a new recording then starts again from a key frame.
    */
-  private async feed(recorder: Subprocess<"ignore", "pipe", "pipe">, decoder: Subprocess<"pipe", "pipe", "pipe">): Promise<void> {
-    // A decoder that died is reported by `decode`; here writing to it only stops, and one that was
-    // replaced or closed gets nothing more.
-    const send = (bytes: Uint8Array) => {
-      if (this.decoder !== decoder || this.closing.signal.aborted) return false;
-      try { decoder.stdin.write(bytes); decoder.stdin.flush(); return true; } catch { return false; }
-    };
+  private feed(recorder: Recorder, decoder: ChildProcessWithoutNullStreams, fail: (error: Error) => void): void {
     let pause: Timer | undefined, delimited = false;
-    try {
-      for await (const chunk of recorder.stdout) {
-        clearTimeout(pause);
-        if (delimited && !opensUnit(chunk)) {
-          if (this.recorder === recorder && !this.closing.signal.aborted) this.record();
-          return;
-        }
-        delimited = false;
-        if (!send(chunk)) return;
-        pause = setTimeout(() => { delimited = send(DELIMITER); }, UNIT_GAP);
-      }
-    } finally {
+    const delimit = () => {
+      pause = setTimeout(() => {
+        if (this.decoder !== decoder || decoder.stdin.destroyed || decoder.stdin.writableEnded) return;
+        decoder.stdin.write(DELIMITER);
+        delimited = true;
+      }, UNIT_GAP);
+    };
+    recorder.stdout.on("error", fail);
+    recorder.stdout.on("data", chunk => {
       clearTimeout(pause);
-    }
-    try { decoder.stdin.end(); } catch {}
+      if (this.decoder !== decoder || decoder.stdin.destroyed) return;
+      if (delimited && !opensUnit(chunk)) { this.record(); return; }
+      delimited = false;
+      // A pause caused by ffmpeg's own backpressure isn't an access unit boundary.
+      if (decoder.stdin.write(chunk)) delimit();
+      else recorder.stdout.pause();
+    });
+    decoder.stdin.on("drain", () => {
+      if (this.decoder !== decoder) return;
+      delimit();
+      recorder.stdout.resume();
+    });
+    recorder.stdout.once("end", () => {
+      clearTimeout(pause);
+      if (this.decoder === decoder) decoder.stdin.end();
+    });
   }
 
   /**
    * Frames: u32 length, then width, height, row stride and bytes per pixel (u32 each), then
    * pixels; scaled up to `shown`.
    */
-  private async frames(stream: ReadableStream<Uint8Array>, shown: Size, onFrame: (frame: Omit<Frame, "rotation">) => void): Promise<void> {
+  private async frames(stream: Readable, shown: Size, onFrame: (frame: Omit<Frame, "rotation">) => void): Promise<void> {
     let length: number | undefined;
     await readRecords(stream, () => length ?? 4, body => {
       if (length === undefined) { length = body.readUInt32LE(0); return; }
@@ -363,8 +406,7 @@ export class MirroredDevice implements Device {
   private flushText(): void {
     clearTimeout(this.typing);
     if (!this.typed) return;
-    this.shell?.stdin.write(`input text ${quote(this.typed.replaceAll(" ", "%s"))}\n`);
-    this.shell?.stdin.flush();
+    this.shell?.stdin?.write(`input text ${quote(this.typed.replaceAll(" ", "%s"))}\n`);
     this.typed = "";
   }
 
@@ -404,7 +446,8 @@ export class MirroredDevice implements Device {
     // it off makes the window manager store the current rotation, so the fallback waits that out.
     const rotation = (this.screen.rotation + (button === "rotate-left" ? 1 : 3)) % 4;
     this.command(`wm user-rotation lock ${rotation} 2>/dev/null || { settings put system accelerometer_rotation 0; sleep 0.5; settings put system user_rotation ${rotation}; }`);
-    setTimeout(() => this.refreshScreen(), 400);
+    clearTimeout(this.rotationCheck);
+    this.rotationCheck = setTimeout(() => this.refreshScreen(), 400);
   }
 
   async ended(): Promise<string | undefined> {
@@ -415,15 +458,19 @@ export class MirroredDevice implements Device {
   async close(): Promise<void> {
     this.closing.abort();
     clearInterval(this.poll);
+    clearTimeout(this.rotationCheck);
     if (this.wheel) { clearTimeout(this.wheel.timer); this.flushWheel(); }
     this.flushText();
     this.stopRecording();
     // Ending input lets the shell run what is queued, then exit. One a slow link holds up is
     // killed after a moment: the process, and with it the pane, ends with the view.
     const shell = this.shell;
-    if (!shell) return;
-    shell.stdin.end();
+    this.shell = undefined;
+    if (!shell?.pid) return;
+    const { promise, resolve } = Promise.withResolvers<void>();
     const timer = setTimeout(() => shell.kill("SIGKILL"), INPUT_GRACE);
-    shell.exited.then(() => clearTimeout(timer));
+    shell.once("close", () => { clearTimeout(timer); resolve(); });
+    shell.stdin.end();
+    await promise;
   }
 }

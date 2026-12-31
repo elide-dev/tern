@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { constants } from "node:fs";
 import { access, realpath, stat } from "node:fs/promises";
 import path from "node:path";
@@ -26,11 +26,17 @@ export function run(file: string, args: string[], options: {
   cwd?: string; env?: NodeJS.ProcessEnv; input?: string; timeout?: number; signal?: AbortSignal;
 } = {}): Promise<string> {
   if (options.signal?.aborted) return Promise.reject(new Error(`${path.basename(file)} was cancelled.`));
+  const spawnError = (error: unknown) => new Error(`Cannot run ${file}: ${errorMessage(error)}`);
+  let child: ChildProcessWithoutNullStreams;
+  try {
+    child = spawn(file, args, {
+      cwd: options.cwd, env: { ...process.env, NO_COLOR: "1", ...options.env },
+      detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"],
+    });
+  } catch (error) {
+    return Promise.reject(spawnError(error));
+  }
   const { promise, resolve, reject } = Promise.withResolvers<string>();
-  const child = spawn(file, args, {
-    cwd: options.cwd, env: { ...process.env, NO_COLOR: "1", ...options.env },
-    detached: process.platform !== "win32", stdio: ["pipe", "pipe", "pipe"],
-  });
   let stdout = "";
   let stderr = "";
   let size = 0;
@@ -53,12 +59,13 @@ export function run(file: string, args: string[], options: {
   };
   child.stdout.on("data", text => capture(text, false));
   child.stderr.on("data", text => capture(text, true));
-  child.stdin.on("error", () => {}); // A command can finish without reading its input.
-  child.stdin.end(options.input ?? "");
+  // A failed spawn can have no stdin; the child's error event reports the cause.
+  child.stdin?.on("error", () => {}); // A command can finish without reading its input.
+  child.stdin?.end(options.input ?? "");
   child.once("error", error => {
     clearTimeout(timer);
     options.signal?.removeEventListener("abort", cancel);
-    reject(new Error(`Cannot run ${file}: ${errorMessage(error)}`));
+    reject(spawnError(error));
   });
   child.once("close", (code, signal) => {
     clearTimeout(timer);

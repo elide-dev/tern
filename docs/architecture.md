@@ -181,7 +181,8 @@ exposed.
 
 `plugin/lib/android.luau` owns a window canvas and the standalone palette commands.
 Project menu/workspace actions pass their explicit root; global commands deliberately
-omit it. The manager calls the bundled `elide-tern-android` executable with argument
+omit it. The manager runs the bundled `elide-tern-android` JavaScript using the selected
+Elide with `--ignore-version --no-env --no-properties` and argument
 arrays and JSON responses. Project resolution evaluates manifests through Elide and
 uses shared core decoding/SDK lookup; it does not resolve classpaths or build application
 code. Ambiguous Android workspaces return structured member choices for the native picker.
@@ -249,8 +250,8 @@ Android Studio's `device-art-resources` at one commit, with the codenames and mo
 postures; the first whose display has the model's shape is downloaded file by file from
 gitiles at that commit (`?format=TEXT`, base64), verified against the index's SHA-256 and
 cached under the user cache directory by hash.
-`android/layout.ts` parses the emulator's skin `layout` format for both. Skins are decoded
-with `Bun.Image` to PNG and inflated here; opaque screen areas of old skins are cleared and
+`android/layout.ts` parses the emulator's skin `layout` format for both. The helper decodes
+PNG and WebP to RGBA; opaque screen areas of old skins are cleared and
 the display mask (camera cutout) composited in. The view asks the device for a stream sized
 to the frame's display in the current rotation, then draws the frame as a second image
 (`i=2`, `z=1`) over the screen, its hole one pixel inside the screen's edge so the two never
@@ -275,8 +276,10 @@ exit restore the terminal; a device that stopped or left ends with status 0.
 
 `android/emulator.ts` drives emulators started by this helper. `android/grpc.ts` finds the
 emulator by its own `pid_<PID>.ini` advertisement, whose gRPC port and console token exist
-because `start` passes `-grpc-use-token` (with `-no-window`), and speaks plaintext loopback
-HTTP/2 gRPC with the token as bearer. `streamScreenshot` sends RGB888 frames scaled to the
+because `start` passes `-grpc-use-token` (with `-no-window`), and calls it through
+`elide-tern-broker grpc PORT` beside the script, since Elide's `node:http2` has no client. The
+broker (`crates/broker/src/grpc.rs`) speaks plaintext loopback HTTP/2 with the token as bearer,
+reads that token from stdin and ends with it. `streamScreenshot` sends RGB888 frames scaled to the
 pane; touches map to the native portrait display through the frame's rotation. Keys use
 `streamInputEvent`; paste sets the device clipboard, then sends Ctrl+V. Toolbar buttons send
 hardware keys and `setPhysicalModel` rotations. An AVD without `hw.keyboard` has no guest

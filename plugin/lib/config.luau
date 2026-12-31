@@ -43,4 +43,21 @@ function M.helper(config, name)
   return tern.plugin.dir .. "/../dist/elide-tern-" .. name
 end
 
+function M.runtime(config)
+  local runtime = config.runtime or "elide"
+  if string.find(runtime, "/") then
+    return M.path(runtime)
+  end
+  return runtime
+end
+
+-- Bundled helpers are scripts; explicit overrides are independent executables.
+function M.mobile(config, name, ...)
+  local file = M.helper(config, name)
+  if type(config[name]) == "string" then
+    return { file, ... }
+  end
+  return { M.runtime(config), "--ignore-version", "--no-env", "--no-properties", file, ... }
+end
+
 return M
